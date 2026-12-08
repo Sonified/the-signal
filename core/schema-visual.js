@@ -2268,7 +2268,10 @@ export const VISUAL_CONTROLS = [
     // Whether this screen gives a talk. On, the drawer shows the Slides
     // section and the Slides row in Layers; off, both are hidden (their
     // visible rules in schema-slides.js), so a screen that never presents
-    // never sees them. Only the drawer: a slide already up keeps playing.
+    // never sees them. Off, no slide shows or sounds either, here or for
+    // this screen's viewers: one already up fades out, and the layer's
+    // saved switch waits for the mode to come back (core/presenting.js,
+    // which also counts the ?presentation page as presenting).
     // This machine's own, as every Settings row is. Switching it on in a
     // browser that has not logged in to the relay asks for the show's login
     // (core/presentation.js; the row below opens for it and the switch stays

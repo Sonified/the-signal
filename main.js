@@ -110,6 +110,7 @@ import * as anim from './ui/anim.js';
 import { LAYOUT, MOTION, COLOR, TYPE, W, TRACK } from './ui/theme.js';
 import { BUILD } from './core/version.js';
 import { setPresentFetch, setPresentAuth, presentInstall } from './core/presentation.js';
+import { setPage, presenting, PAGE_PRESENTATION, PAGE_FOLLOWER, PAGE_APP } from './core/presenting.js';
 import { drawOverlay, overlayState, flashNotice, setOverlayTouch, setOverlayFollow, liftVeil } from './ui/screens/overlay.js';
 import { drawChrome, drawBurger, drawGuardNotice, openGuardNotice, streamAskHits, drawStreamAsk, drawEnergyChip, freshAsk, drawFreshAsk } from './ui/screens/chrome.js';
 import { drawDrawer, stepDrawer, drawProfileBadge, drawerEdge } from './ui/screens/drawer.js';
@@ -204,6 +205,9 @@ const drawOnly = !!pageQuery && (pageQuery.has('draw') && !!followRoom) || repla
 // no password.
 const presentPage = pageQuery && !followRoom && !replayMode ? presentationRoom(location.search) : null;
 const presentLogin = presentPage && typeof document !== 'undefined' ? presentationLogin() : null;
+// What kind of page this is, said once for everyone who asks whether this
+// screen is presenting (core/presenting.js).
+setPage(presentPage ? PAGE_PRESENTATION : followRoom ? PAGE_FOLLOWER : PAGE_APP);
 // The pages whose work lives on the page thread alone (the show remote's
 // receiver, the broadcast, a follow and its join gate, all below in boot's
 // !inWorker branch) run the engine there too, whatever Render > Engine
@@ -1351,7 +1355,7 @@ async function boot() {
     // every frame whether the UI was built or not; never in Presentation
     // mode, where the screen is the audience's, nor on the livestream screen,
     // which is the audience's too.
-    if (S.presentationMode !== true && !livestream) text.draw(uiList, BUILD, width - 6, height - 6, TYPE.micro, W.regular, COLOR.inkFaint, 2, TRACK.ui, 0.55);
+    if (!presenting(S) && !livestream) text.draw(uiList, BUILD, width - 6, height - 6, TYPE.micro, W.regular, COLOR.inkFaint, 2, TRACK.ui, 0.55);
     if (followStill()) liftVeil();   // the stream's scene shows, still, before the tap
     // a late joiner's slide goes to where the room's is, once (core/broadcast.js)
     if (followTab) followSlideLand();

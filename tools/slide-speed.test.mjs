@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { setPage, presenting, showsSlides, PAGE_PRESENTATION } from '../core/presenting.js';
+setPage(PAGE_PRESENTATION);
 
 const source = fs.readFileSync(new URL('../gpu/slides.js', import.meta.url), 'utf8');
 const noop = () => {};
@@ -28,7 +30,10 @@ async function setup(extra = {}) {
     window: { addEventListener: noop, removeEventListener: noop } });
   const values = { S, idleHold: noop, idleRelease: noop, idleWake: noop,
     SLIDE_DIR: '/slides/', SLIDE_NONE: 'None', slideVolOf: () => 1, slideVolGain: v => v,
-    createGlobalFilter: noop, ensureAudioGraph: noop, getContext: () => null, getOutputBus: () => null };
+    createGlobalFilter: noop, ensureAudioGraph: noop, getContext: () => null, getOutputBus: () => null,
+    showMediaStart: noop, showMediaSrc: () => null,
+    // the real answer to "does this screen show slides", as the talk's laptop
+    presenting, showsSlides };
   const mod = new vm.SourceTextModule(source, { context: ctx });
   const imports = new Map([...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)]
     .map(m => [m[2], m[1].split(',').map(v => v.trim())]));

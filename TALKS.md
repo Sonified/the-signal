@@ -130,6 +130,8 @@ Switching the session off in the drawer ends the stream for every viewer until t
 
 ## After a show
 
+Slides belong to a presenting screen: the `?presentation` page, or any page with Settings → Presentation mode on ([core/presenting.js](core/presenting.js)). With the mode off no slide shows or sounds, on that screen or for its viewers, even when the show's last cue is still what the browser remembers.
+
 A show leaves the global lowpass and highpass wherever the iPad's faders put them, and the browser remembers. If the app sounds muffled days later, that is why. Settings → Bypass live show audio opens them.
 
 ## Tests

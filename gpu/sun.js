@@ -150,6 +150,7 @@ import { breath, breathState, resetBreath, dipDepth } from '../core/variance.js'
 import { SIGNAL_ORIGIN } from '../core/signal.js';
 import { sunBreath, breathPhaseAt } from '../core/breath.js';
 import { showMediaStart, showMediaSrc, showMediaPending, registerSunFile } from '../js/show-media.js';
+import { presenting } from '../core/presenting.js';
 
 const CLOUD_BASE = 'https://pub-716b01aa42b4455891728323b3586b99.r2.dev/';
 // Served from this machine (tools/serve.mjs on localhost), the Sun plays its
@@ -588,9 +589,9 @@ export function createSun(device, format) {
       console.warn('sun: no document on this thread (worker engine); the Sun layer needs the page engine');
       return;
     }
-    // A Presentation screen looks at its disk first (a fraction of a
+    // A presenting screen looks at its disk first (a fraction of a
     // second), so a kept copy is what the Sun starts on (see ON DISK).
-    if (S.presentationMode === true) { showMediaStart(); if (showMediaPending()) return; }
+    if (presenting(S)) { showMediaStart(); if (showMediaPending()) return; }
     if (tier < 0) {
       if (pinnedTier() >= 0) tier = pinnedTier();   // pinned: no probe
       else if (VIDEO_BASE === LOCAL_BASE) tier = topTier();

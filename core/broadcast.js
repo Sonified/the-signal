@@ -76,6 +76,7 @@ import { initLiveAudio, liveAudioCheck, liveFollowNotice, liveFollowChunk, liveF
 import { slidePosition, slideOffset, slideCourseSame, slideSample, slideChanged, slideEnded } from './slide-sync.js';
 import { setGlobalFilterGlideFloor } from './global-filter.js';
 import { camWire, takeCamWire, onCamChange } from './camera.js';
+import { presenting } from './presenting.js';
 
 const REC_KEY = 'signal.broadcast.v1';
 // Each session's left-off scene (see "where a stream was left" below), by
@@ -406,10 +407,11 @@ function slideWatch() {
 // The slide the show plays next (ns in the state message): the first step
 // after the journey's current one whose slide differs from the one on now, so
 // a follower can have it ready (js/show-media.js showMediaNext). Nothing
-// outside a journey, or past its last slide.
+// outside a journey, past its last slide, or from a screen that is not
+// presenting (core/presenting.js), which shows no slides at all.
 function nextSlide() {
   const i = journeyPlayIdx(), n = journeyCount(), cur = S.slideFile;
-  if (!(i >= 0)) return undefined;
+  if (!(i >= 0) || !presenting(S)) return undefined;
   for (let k = i + 1; k < n; k++) {
     const st = journeyStepAt(k), f = st && st.overrides ? st.overrides.slideFile : undefined;
     if (typeof f === 'string' && f !== 'none' && f !== cur) return f;

@@ -8,20 +8,11 @@
 import { wakeGap } from '../core/wake.js';
 import { S } from '../js/state.js';
 import { createEnergyProbe } from './energy-probe.js';
+import { presentationPage } from '../core/presenting.js';
 
 // The timer's frame while the talk's laptop is out of sight: 30 a second,
 // enough for a cue's video to start and a fade to run smoothly.
 const HIDDEN_FRAME_MS = 1000 / 30;
-// Whether this page is the talk's laptop: ?presentation (or ?remote), and
-// not a follower or a replay, as main.js presentPage decides. Read here
-// with no import, so the engine's own load order is untouched.
-function playsHidden() {
-  try {
-    const P = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-    return (P.has('presentation') || P.has('remote')) && !P.has('follow') && !P.has('livestream') && !P.has('replay');
-  } catch (e) { return false; }
-}
-
 let loggedAdapter = false;
 
 // The blur capture's refresh ceiling. Glass shows a heavily blurred image of
@@ -868,7 +859,8 @@ export async function createEngine(platform, opts) {
     // timer (HIDDEN_FRAME_MS) in place of the display's frames, which a
     // hidden page is not given, so a cue from the iPad still starts its
     // video and a fade still finishes. Every other page stops outright.
-    const keepHidden = playsHidden();
+    // (Which page this is: core/presenting.js, told by main.js.)
+    const keepHidden = presentationPage();
     let timerLoop = false;
     const ask = () => {
       if (pageHidden) { timerLoop = true; rafHandle = setTimeout(() => raf(performance.now()), HIDDEN_FRAME_MS); }

@@ -63,6 +63,7 @@ import { initBrushState, brushStateOf, applyBrushState, brushWireOf, applyBrushW
 import { initFireworkState, fireworkStateOf, applyFireworkState } from './schema-fireworks.js';
 import { initConfettiState, confettiStateOf, applyConfettiState } from './schema-confetti.js';
 import { FX_NAMES } from './word-fx.js';
+import { showsSlides } from './presenting.js';
 
 // State that exists only in v1, kept out of the shared STORE object. v0's
 // saveSettings() writes a fixed list of keys, so anything v1 added to the
@@ -761,10 +762,14 @@ const MACHINE_KEYS = ['spareMode', 'pauseWindDown', 'pauseFlickerStop',
 // rather than deleted, which keeps the object's shape, and JSON leaves an
 // undefined out, so they never reach the wire: a follower from before
 // applySnapshot learned to pass them over is spared them too.
+// The Slides layer goes out as this screen shows it (core/presenting.js):
+// a screen that is not presenting shows no slide, so its viewers are sent
+// none, whatever its saved switch says.
 export function wireSettings() {
   const out = buildSettings();
   for (let i = 0; i < MACHINE_KEYS.length; i++) out[MACHINE_KEYS[i]] = undefined;
   out.v1extra = buildExtra();
+  if (!showsSlides(S)) out.layers.slides = out.v1extra.slidesOn = false;
   return out;
 }
 

@@ -56,6 +56,7 @@ import { heartEngine } from './heart/route.js';
 // The ticker is imported whole, as it was while half-built, so a build
 // without the walk could never break this module's load.
 import * as ticker from './ticker.js';
+import { presentationPage } from '../core/presenting.js';
 export const IDLE_AHEAD_BUILT = true;
 const { after, clear } = ticker;
 const hold = () => ticker.hold(), walk = to => ticker.walk(to);
@@ -112,16 +113,10 @@ export function setFollowerTab(fn) { followerTab = fn; }
 // The talk's laptop (?presentation) never grows one either: it plays on
 // behind other windows (gpu/engine.js), and every cue and fader from the
 // iPad touches the audio, which would skip a grown cushion each time, the
-// follower's burst cycle above. Read from the address, with no import.
-const presentPage = (() => {
-  try {
-    const P = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-    return (P.has('presentation') || P.has('remote')) && !P.has('follow') && !P.has('livestream') && !P.has('replay');
-  } catch (e) { return false; }
-})();
+// follower's burst cycle above (presentationPage, core/presenting.js).
 
 function eligible(eng) {
-  return !!eng && eng.mode === 'sab' && !eng.isResting() && !capturing() && !followerTab() && !presentPage &&
+  return !!eng && eng.mode === 'sab' && !eng.isResting() && !capturing() && !followerTab() && !presentationPage() &&
     S.running === true && S.audioEnabled === true;
 }
 

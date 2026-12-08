@@ -18,6 +18,7 @@ import { save } from './store.js';
 import { idleWake } from './idle.js';
 import { subDrawer } from './schema-visual.js';
 import { DEF_QR_WHICH, qrWhichOf } from './schema-sun.js';
+import { presenting } from './presenting.js';
 
 // The show's videos, in running order: the file name (stored on S as the
 // dropdown's value, so it reads plainly in a saved journey) and its label.
@@ -190,8 +191,7 @@ function posToRate(pos) {
 }
 const timeText = seconds => seconds > 0 ? seconds.toFixed(2) + ' s' : 'cut';
 const rateText = rate => rate.toFixed(2) + 'x';
-// Settings > Presentation mode (schema-visual.js): the drawer's Slides rows show only while it is on.
-const presenting = S => S.presentationMode === true;
+// The drawer's Slides rows show only on a presenting screen (core/presenting.js).
 export const SLIDES_CONTROLS = [
   // In the drawer's Layers group, straight after the Sun. Off by default.
   // Shown only in Presentation mode (Settings), as the Slides section is.

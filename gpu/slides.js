@@ -86,6 +86,7 @@ import { SLIDE_DIR, SLIDE_NONE, slideVolOf, slideVolGain } from '../core/schema-
 import { createGlobalFilter } from '../core/global-filter.js';
 import { ensureAudioGraph, getContext, getOutputBus } from '../js/audio.js';
 import { showMediaStart, showMediaSrc } from '../js/show-media.js';
+import { presenting, showsSlides } from '../core/presenting.js';
 
 const AUDIO_TC = 0.015;
 // Speed follows incoming control values with a 25 ms exponential time
@@ -675,15 +676,17 @@ export function createSlides(device, format) {
   }
 
   function update(t) {
-    // A Presentation-mode screen fetches the whole show ahead, once
+    // A presenting screen fetches the whole show ahead, once
     // (js/show-media.js); only the page's own thread can play its blobs.
-    if (S.presentationMode === true && typeof document !== 'undefined') showMediaStart();
+    if (presenting(S) && typeof document !== 'undefined') showMediaStart();
     // the outgoing clocks' step, capped as the run factor's is
     const dtMs = Math.min(100, Math.max(0, t - lastMs));
     nowMs = lastMs = t;
     drawBlack = false; nPics = 0;
     for (const pk of pics) pk.bind = null;
-    const on = !!(S.layers && S.layers.slides);
+    // On, and on a screen that shows slides (core/presenting.js): one that
+    // is not presenting never does, whatever its settings hold.
+    const on = showsSlides(S);
     // The layer off is a change to None: the picture fades out over the
     // scene on the Crossfade, through the very same path below.
     const file = on && typeof S.slideFile === 'string' ? S.slideFile : SLIDE_NONE;
@@ -838,7 +841,7 @@ export function createSlides(device, format) {
 
   liveHook = {
     state() {
-      if (!(S.layers && S.layers.slides) || !slots.length) return 0;
+      if (!showsSlides(S) || !slots.length) return 0;
       const cur = slots[act];
       if (!hasFile(cur)) return 0;
       const playOn = followFile && cur.file === followFile ? followOn : liveOverride !== null ? liveOverride : S.slidePlay !== false;
