@@ -111,6 +111,7 @@ import { LAYOUT, MOTION, COLOR, TYPE, W, TRACK } from './ui/theme.js';
 import { BUILD } from './core/version.js';
 import { setPresentFetch, setPresentAuth, presentInstall } from './core/presentation.js';
 import { setPage, presenting, PAGE_PRESENTATION, PAGE_FOLLOWER, PAGE_APP } from './core/presenting.js';
+import { traceBoot } from './platform/boot-trace.js';
 import { drawOverlay, overlayState, flashNotice, setOverlayTouch, setOverlayFollow, liftVeil } from './ui/screens/overlay.js';
 import { drawChrome, drawBurger, drawGuardNotice, openGuardNotice, streamAskHits, drawStreamAsk, drawEnergyChip, freshAsk, drawFreshAsk } from './ui/screens/chrome.js';
 import { drawDrawer, stepDrawer, drawProfileBadge, drawerEdge } from './ui/screens/drawer.js';
@@ -1429,6 +1430,8 @@ async function boot() {
   console.log('[boot] layers registered, starting frame loop +' + Math.round(performance.now()) + 'ms');
   engine.start(frame);
   firstLight();
+  // temporary: what holds the loader still at boot (platform/boot-trace.js)
+  traceBoot(engine.device);
   // The kaleidoscope's other sheets, warmed into the HTTP cache ten seconds
   // after the loop starts: long enough that the modules, the presets, the
   // first frames and set one's own stand-in and upgrade (gpu/kaleido.js)
