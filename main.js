@@ -38,7 +38,7 @@ import { createScene } from './gpu/scene.js';
 import { createFlowers } from './gpu/flowers.js';
 import { createSun, sunPictureIn } from './gpu/sun.js';
 import { showMediaFollowerGo } from './js/show-media.js';
-import { createSlides, pauseSlideForWalk, resumeSlideForWalk, replayEndedSlide, seekSlide, slidesProgress, slidesProgressInto, setDuck, followSlidePlay, setSlideSpeedGlideFloor } from './gpu/slides.js';
+import { createSlides, pauseSlideForWalk, resumeSlideForWalk, replayEndedSlide, seekSlide, slidesProgress, slidesProgressInto, setDuck, followSlidePlay, setSlideSpeedGlideFloor, onSlideLiveMove } from './gpu/slides.js';
 import { setHeartDuck } from './core/heartbeat.js';
 import { setHumDuck } from './core/sun-hum.js';
 import { createSunQr } from './gpu/sun-qr.js';
@@ -556,6 +556,10 @@ async function boot() {
   // A paused walk holds a playing slide with it, and its resume lets that
   // slide go again (gpu/slides.js; a live hold, never S.slidePlay).
   setJourneyPauseHook(paused => { if (paused) pauseSlideForWalk(); else resumeSlideForWalk(); });
+  // The slide's play button (the Journey window's, Space on an ended slide)
+  // saves nothing, so the broadcast is told, as for run and stop, and its
+  // followers hear in one send window instead of at the next beacon tick.
+  onSlideLiveMove(broadcastPoke);
   // Media Session's play and pause (the lock screen, a headset, a media key;
   // js/background.js) are the space bar's own toggleRun. In worker mode they
   // reach this thread from the page through host.run, and the audio link is

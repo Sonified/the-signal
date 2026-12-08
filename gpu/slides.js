@@ -208,6 +208,11 @@ export function setSlideSpeedGlideFloor(ms) { speedFloorMs = ms > 0 ? ms : 0; }
 let liveHook = null;
 export function slidesLiveState() { return liveHook ? liveHook.state() : 0; }
 export function toggleSlidePlayLive() { if (liveHook) liveHook.toggle(); }
+// Told whenever the button's live hold moves (main.js: the broadcast's
+// poke). The hold saves nothing, so without this a broadcast heard of it
+// only at its next beacon tick, up to two seconds on.
+let liveMoved = null;
+export function onSlideLiveMove(fn) { liveMoved = typeof fn === 'function' ? fn : null; }
 // Space on a slide that has played to its end (main.js): it starts again
 // from the top, as the play button would; true when it did.
 export function replayEndedSlide() { return liveHook ? liveHook.replay() : false; }
@@ -339,7 +344,7 @@ export function createSlides(device, format) {
     el.mozPreservesPitch = false;
     el.webkitPreservesPitch = false;
     const s = { k, el, file: '', failed: false, holding: false, playPending: false, retryAt: 0, legNow: -1, src: null, leg: null,
-                g0: 0, a0: 0, p: 0, dur: 0, plays: false, v: -1, vdur: 0, speed: 1, speedMoving: false };
+                g0: 0, a0: 0, p: 0, dur: 0, plays: false, v: -1, vdur: 0, speed: 1, speedMoving: false, seekPp: -1 };
     el.addEventListener('loadeddata', () => { release(s, 'a slide video'); idleWake('slide loaded'); });
     el.addEventListener('ended', () => idleWake('slide ended'));
     el.addEventListener('error', () => {
@@ -564,7 +569,7 @@ export function createSlides(device, format) {
     if (live && xf > 0) {
       cur.g0 = cur.legNow >= 0 ? cur.legNow : 0;
       cur.a0 = smooth(fadeLin());
-      cur.p = 0; cur.dur = xf * 1000; cur.plays = !cur.el.paused; cur.v = -1;
+      cur.p = 0; cur.dur = xf * 1000; cur.plays = !cur.el.paused; cur.v = -1; cur.seekPp = -1;
       outs.push(cur);
       act = freeSlot().k;
     } else empty(cur);
@@ -603,6 +608,9 @@ export function createSlides(device, format) {
       cur.g0 = cur.legNow >= 0 ? cur.legNow : 0;
       cur.a0 = smooth(fadeLin());
       cur.p = 0; cur.dur = SEEK_XF * 1000; cur.plays = !cur.el.paused; cur.v = -1;
+      // it stands in for the active voice until the new one has its
+      // picture, so it follows the run factor from here (see seekRun)
+      cur.seekPp = pp;
       outs.push(cur);
       act = freeSlot().k;
     } else if (!outs.length) {
@@ -613,6 +621,19 @@ export function createSlides(device, format) {
     loadInto(slots[act], cur.file, at);
     fade.pending = true; fade.running = false; fade.dur = SEEK_XF * 1000; fade.t = 0;
     seekTo = { file: cur.file, at, d };
+  }
+  // A seek's outgoing voice is the same slide, standing in on screen and in
+  // the ear while the new voice loads, which over a network can take
+  // seconds. So it obeys the slide's pause and play through the run factor:
+  // its level is the share of the factor it left with (g0 already carries
+  // that factor), and it stops once the factor is 0. A follower lands on a
+  // paused room with exactly such a seek (core/broadcast.js
+  // followSlideLand), and before this its old voice played on until the
+  // seek loaded. A slide change's outgoing voice (seekPp -1) plays on as it was.
+  function seekRun(o) {
+    if (!(o.seekPp >= 0)) return 1;
+    if (!(o.seekPp > 0)) return pp > 0 ? 1 : 0;
+    return pp >= o.seekPp ? 1 : pp / o.seekPp;
   }
 
   function resize(pw, ph) {
@@ -778,9 +799,10 @@ export function createSlides(device, format) {
       else pause(cur);
     } else { restartSeen = S.slideRestartN | 0; ppInit = false; ppMoving = false; }
     playWas = wantPlay;
-    // the outgoing voices play on as they were, until each is emptied
+    // the outgoing voices play on as they were, until each is emptied; a
+    // seek's winds down and back up with the active voice's pause and play
     for (const o of outs) {
-      if (o.plays && !dozing && !o.el.ended) play(o); else pause(o);
+      if (o.plays && seekRun(o) > 0 && !dozing && !o.el.ended) play(o); else pause(o);
     }
 
     // ---- the sound: equal power across the fade ----
@@ -788,7 +810,7 @@ export function createSlides(device, format) {
     const lin = fadeLin();
     const inGain = shown === SLIDE_NONE ? 0 : Math.sin(lin * HALF_PI);
     setLeg(cur, hasFile(cur) ? inGain * ppGain * rateGain * fileGain(cur.file) : 0);
-    for (const o of outs) setLeg(o, o.g0 * Math.cos(o.p * HALF_PI));
+    for (const o of outs) setLeg(o, o.g0 * Math.cos(o.p * HALF_PI) * seekRun(o));
     syncAudio();
 
     // ---- the picture ----
@@ -833,6 +855,7 @@ export function createSlides(device, format) {
         if (cur.el.ended) { try { cur.el.currentTime = 0; } catch (e) {} }
       }
       idleWake('slide play button');
+      if (liveMoved) liveMoved();
     },
     replay() {
       if (liveHook.state() !== 2 || !slots[act].el.ended) return false;
