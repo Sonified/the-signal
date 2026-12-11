@@ -27,7 +27,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test("main.js's imports all load, in the page's order", async () => {
   const src = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const specs = [...src.matchAll(/^import [^;]*? from '(\.\/[^']+)';/gms)].map(m => m[1]);
+  // bare imports too (import './core/schema.js', main.js's first, on purpose)
+  const specs = [...src.matchAll(/^import (?:[^;'"]*? from )?'(\.\/[^']+)';/gms)].map(m => m[1]);
   assert.ok(specs.length > 50, 'found main.js imports');
   for (const s of specs) {
     try { await import(pathToFileURL(path.join(ROOT, s)).href); }

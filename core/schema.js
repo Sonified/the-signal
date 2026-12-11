@@ -19,6 +19,11 @@ import { CONFETTI_CONTROLS, CONFETTI_SECTIONS } from './schema-confetti.js';
 import { BRUSH_CONTROLS, BRUSH_SECTIONS } from './schema-brush.js';
 import { CAMERA_CONTROLS, CAMERA_SECTIONS } from './schema-camera.js';
 import { wireVariances } from './schema-variance.js';
+// The scenes (core/scenes.js): the manifest is imported here, ahead of this
+// file's own body, so every scene has registered before CONTROLS and
+// SECTIONS are built below. Neither imports a schema file or the store.
+import '../scenes/index.js';
+import { sceneControls, sceneSections } from './scenes.js';
 
 // The Layers section's rows run in this list's order. The sun goes straight
 // after the visual controls, so its lSun toggle follows Field, Rings,
@@ -35,6 +40,18 @@ import { wireVariances } from './schema-variance.js';
 // section are left out here, so every screen, picker and recall that walks
 // these lists simply never meets them.
 export const CONTROLS = [...VISUAL_CONTROLS, ...SUN_CONTROLS, ...SLIDES_CONTROLS, ...HEARTBEAT_CONTROLS, ...FLOWER_CONTROLS, ...KALEIDO_CONTROLS, ...PARTICLE_CONTROLS, ...(FIREWORKS_ENABLED ? FIREWORK_CONTROLS : []), ...CONFETTI_CONTROLS, ...BRUSH_CONTROLS, ...AUDIO_CONTROLS, ...CAMERA_CONTROLS];
+// The registered scenes' rows go last, so every old row keeps its place in
+// the list; with no scenes on the page there are none (core/scenes.js). A
+// scene row whose id is already taken is refused, never allowed to shadow
+// the row that had it (tools/scenes.test.mjs checks every scene for this).
+{
+  const taken = new Set(CONTROLS.map(c => c.id));
+  for (const c of sceneControls()) {
+    if (taken.has(c.id)) { console.warn('[scenes] ' + c.scene + ': control id ' + c.id + ' is taken; the row is left out'); continue; }
+    taken.add(c.id);
+    CONTROLS.push(c);
+  }
+}
 
 // The Flowers section slots in after Edge, the Kaleidoscope section right
 // after it, then the Particles, Sun, Fireworks and Confetti sections, all before
@@ -46,7 +63,9 @@ const visualSections = VISUAL_SECTIONS.slice();
 }
 // Live Video (schema-camera.js) comes last; the drawer places it by its own
 // list (ui/screens/drawer.js DRAWER_SECTIONS).
-export const SECTIONS = [...visualSections, ...AUDIO_SECTIONS, ...CAMERA_SECTIONS];
+// Each scene's section follows the visual ones, ahead of the sound's; the
+// drawer places them by its own list as well (ui/screens/drawer.js).
+export const SECTIONS = [...visualSections, ...sceneSections(), ...AUDIO_SECTIONS, ...CAMERA_SECTIONS];
 
 const byIdMap = new Map(CONTROLS.map(c => [c.id, c]));
 

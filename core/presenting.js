@@ -23,10 +23,22 @@ export const PAGE_PRESENTATION = 'presentation';   // the talk's laptop
 export const PAGE_FOLLOWER = 'follower';           // a viewer of somebody's room
 
 let page = PAGE_APP;
-export function setPage(kind) {
+let room = '';
+// room: a presentation page's show room (?presentation=<room>,
+// platform/presentation-login.js presentationRoom), 'show' when none is
+// given. A rehearsal is any other room.
+export function setPage(kind, showRoom) {
   page = kind === PAGE_PRESENTATION || kind === PAGE_FOLLOWER ? kind : PAGE_APP;
+  room = page === PAGE_PRESENTATION ? (typeof showRoom === 'string' && showRoom ? showRoom : 'show') : '';
 }
+// The presentation page's show room ('show', or a rehearsal's), '' on any
+// other page. core/broadcast.js reopens at boot only the livestream this
+// room streams to, so a rehearsal never reaches the real audience's room.
+export const presentationRoomName = () => room;
 
 export const presentationPage = () => page === PAGE_PRESENTATION;
-export const presenting = S => page === PAGE_PRESENTATION || S.presentationMode === true;
+// A viewer's page: it only watches somebody else's scene, so it saves none
+// of it as its own (core/store.js writeNow).
+export const followerPage = () => page === PAGE_FOLLOWER;
+export const presenting = S =>page === PAGE_PRESENTATION || S.presentationMode === true;
 export const showsSlides = S => !!(S.layers && S.layers.slides) && (page === PAGE_FOLLOWER || presenting(S));

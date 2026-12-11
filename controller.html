@@ -381,7 +381,7 @@ input[type=password] { height: 40px; border-radius: 8px; border: 1px solid var(-
   // this page's version, shown in the settings and at the right of the
   // Presence line: up by .01 with every change (3.01, 3.02, ... a string,
   // so it always shows two places)
-  const VERSION = '3.14';
+  const VERSION = '3.15';
   $('version').textContent = $('infoVersion').textContent = 'v' + VERSION;
 
   const CUES = ['Intro Slide', 'Harmonica', 'Heartbeat', 'Audification Explained', 'Nightingale', 'Shepard Tone',
@@ -725,45 +725,51 @@ input[type=password] { height: 40px; border-radius: 8px; border: 1px solid var(-
     return Math.round(r * 100) / 100;
   };
   // In the surface's order, left to right, each in its colour there.
+  // A row: id (what it sends), key (the status report's short key it
+  // follows; left out for a control whose schema row carries remote, which
+  // the laptop reports by id in sl.rc), label, color, max, def (where it
+  // starts), reset (where Defaults puts it; def when left out), box (its
+  // row on the page; a row that grows must still fit the iPad, see the
+  // layout notes at the top), fmt.
   const FADERS = [
-    { id: 'lpf', key: 'lp', label: 'LP', color: '#e45bf0', max: 1000, def: 1000, fmt: p => p >= 1000 ? 'open' : hzText(posToHz(p)) },
-    { id: 'hpf', key: 'hp', label: 'HP', color: '#b6f03c', max: 1000, def: 0, fmt: p => p <= 0 ? 'open' : hzText(posToHz(p)) },
+    { id: 'lpf', key: 'lp', label: 'LP', color: '#e45bf0', max: 1000, def: 1000, reset: 1000, fmt: p => p >= 1000 ? 'open' : hzText(posToHz(p)) },
+    { id: 'hpf', key: 'hp', label: 'HP', color: '#b6f03c', max: 1000, def: 0, reset: 0, fmt: p => p <= 0 ? 'open' : hzText(posToHz(p)) },
     // Speed tops out at 1x (the control's 500); the track is the slow half,
     // LINEAR all the way down to 0, where the movie freezes (the sound's
     // own floor is 6.25%, the slowest rate Chrome will play). The show
     // never runs faster than life.
-    { id: 'slideRate', key: 'rate', label: 'SPEED', color: '#f5e23a', max: 500, def: 500,
+    { id: 'slideRate', key: 'rate', label: 'SPEED', color: '#f5e23a', max: 500, def: 500, reset: 500,
       fmt: p => p <= 0 ? 'stop' : posToRate(p).toFixed(2) + '×' },
     // the app's Master volume (vol), the whole interface's level, 50% by
     // default; the laptop keeps the slides' own level (Master slide volume)
     // squared taper into the Master volume (platform/presentation-receiver.js): 50% is -12 dB,
     // 25% is -24 dB. 71 is the app's own default (0.5, -6 dB) on this curve.
-    { id: 'vol', key: 'vol', label: 'VOLUME', color: '#5ee8e0', max: 100, def: 71, fmt: p => Math.round(p) + '%' },
+    { id: 'vol', key: 'vol', label: 'VOLUME', color: '#5ee8e0', max: 100, def: 71, reset: 100, fmt: p => Math.round(p) + '%' },
     // In the middle, first: the screen gate, the room's picture's master
     // brightness (S.screenGate, gpu/engine.js), linear 0..100%, 0 black.
     // Slide it down to end the show; the laptop's own drawer stays lit.
-    { id: 'screenGate', key: 'gt', label: 'SCREEN', color: '#f4efe0', max: 100, def: 100, box: 'leftFader', fmt: p => p <= 0 ? 'black' : Math.round(p) + '%' },
+    { id: 'screenGate', key: 'gt', label: 'SCREEN', color: '#f4efe0', max: 100, def: 100, reset: 100, box: 'leftFader', fmt: p => p <= 0 ? 'black' : Math.round(p) + '%' },
     // BREATH, beside it: the Sun video's baseline Speed 2x to 8x (4x halfway,
     // even in ratio as its own slider moves), its Speed variance 0 to 78%
     // and the Breath's Amount 0 to 67%, together (finaleSun); the readout
     // is the speed
-    { id: 'finaleSun', key: 'su', label: 'BREATH', color: '#ffb13b', max: 100, def: 0, box: 'leftFader',
+    { id: 'finaleSun', key: 'su', label: 'BREATH', color: '#ffb13b', max: 100, def: 0, reset: 0, box: 'leftFader',
       fmt: p => (2 * Math.pow(4, p / 100)).toFixed(1) + '×' },
     // WIND, beside BREATH: the Sun's Feedback Amount 0 to 83% and Opacity 0 to
     // 36% over the whole fader, the rings' opacity 0 to 29% over its top
     // half and the flowers' 0 to 15% over its top quarter (finaleWind)
-    { id: 'finaleWind', key: 'wi', label: 'WIND', color: '#a8f0d8', max: 100, def: 0, box: 'leftFader', fmt: p => Math.round(p) + '%' },
+    { id: 'finaleWind', key: 'wi', label: 'WIND', color: '#a8f0d8', max: 100, def: 0, reset: 0, box: 'leftFader', fmt: p => Math.round(p) + '%' },
     // Then the Heartbeat's Master, the heard beat and its flash
     // riding together at the balance the laptop's Audio level and Visual
     // amount set (core/schema-heartbeat.js), linear 0..100%.
-    { id: 'heartMaster', key: 'hm', label: 'HEART', color: '#ff5a7a', max: 100, def: 100, box: 'midFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'heartMaster', key: 'hm', label: 'HEART', color: '#ff5a7a', max: 100, def: 100, reset: 0, box: 'midFaders', fmt: p => Math.round(p) + '%' },
     // SUN, in the visual row: the Sun layer's Opacity and its rotational
     // hum's Amplitude together (finaleSunLayer), linear 0..100%, so one
     // finger fades the Sun and its sound away under the room's brushes.
-    { id: 'finaleSunLayer', key: 'so', label: 'SUN', color: '#ffd23b', max: 100, def: 100, box: 'midFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'finaleSunLayer', key: 'so', label: 'SUN', color: '#ffd23b', max: 100, def: 100, reset: 100, box: 'midFaders', fmt: p => Math.round(p) + '%' },
     // The Text layer's Opacity: the journey's words over the sun (breathe
     // in, breathe out), linear 0..100%, the app's own 95% to start.
-    { id: 'textOpacity', key: 'tx', label: 'TXT', color: '#c9d4ff', max: 100, def: 95, box: 'midFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'textOpacity', key: 'tx', label: 'TXT', color: '#c9d4ff', max: 100, def: 95, reset: 95, box: 'midFaders', fmt: p => Math.round(p) + '%' },
     // The finale row, above those three, left to right: DRONE, PIANO,
     // CHOIR, AMBIENCE, ROTSPD, SUN. The four levels each their own 0..100%, which the laptop lays linearly
     // onto its levels, silent at 0 and the finale's own at 100%
@@ -772,25 +778,25 @@ input[type=password] { height: 40px; border-radius: 8px; border: 1px solid var(-
     // DRONE: the Music drone file, the Audio tone and the Music clouds
     // together (Drone level 55%, the tone's Level -14.4 dB, Clouds level
     // 100% at the top)
-    { id: 'finaleDrone', key: 'dr', label: 'DRONE', color: '#6fb8ff', max: 100, def: 100, box: 'topFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'finaleDrone', key: 'dr', label: 'DRONE', color: '#6fb8ff', max: 100, def: 100, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' },
     // PIANO: Piano level, 100% at the top
-    { id: 'finalePiano', key: 'pn', label: 'PIANO', color: '#ffd479', max: 100, def: 100, box: 'topFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'finalePiano', key: 'pn', label: 'PIANO', color: '#ffd479', max: 100, def: 100, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' },
     // CHOIR: Choir level, 138% at the top
-    { id: 'finaleChoir', key: 'ch', label: 'CHOIR', color: '#b48cff', max: 100, def: 100, box: 'topFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'finaleChoir', key: 'ch', label: 'CHOIR', color: '#b48cff', max: 100, def: 100, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' },
     // AMBIENCE: Ambience level, 18% at the top
-    { id: 'finaleAmb', key: 'am', label: 'AMBIENCE', color: '#7ddc8a', max: 100, def: 100, box: 'topFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'finaleAmb', key: 'am', label: 'AMBIENCE', color: '#7ddc8a', max: 100, def: 100, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' },
     // ROTSPD: the Sun hum's Speed, 1x at the bottom and 2x at the top, even
     // in pitch (1.41x halfway), as its own Speed slider moves
-    { id: 'finaleHum', key: 'hu', label: 'ROTSPD', color: '#ff7e47', max: 100, def: 0, box: 'topFaders',
+    { id: 'finaleHum', key: 'hu', label: 'ROTSPD', color: '#ff7e47', max: 100, def: 0, reset: 0, box: 'topFaders',
       fmt: p => Math.pow(2, p / 100).toFixed(2) + '×' },
     // HUM, beside ROTSPD in the audio row: meditatewiththesun.com's Master
     // volume, the phones in the room following the broadcast fade their
     // sound to it (core/schema-sun.js mwtsVolume), linear 0..100%.
-    { id: 'mwtsVolume', key: 'mw', label: 'HUM', color: '#ff9f43', max: 100, def: 100, box: 'topFaders', fmt: p => Math.round(p) + '%' },
+    { id: 'mwtsVolume', key: 'mw', label: 'HUM', color: '#ff9f43', max: 100, def: 100, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' },
     // NOTES, beside HUM: the brush notes' master volume, everyone's bells
     // and notes on every screen that sounds them (schema-brush brushVol,
     // riding the broadcast to every follower), linear 0..100%.
-    { id: 'brushVol', key: 'nv', label: 'NOTES', color: '#9fe8c0', max: 100, def: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' }
+    { id: 'brushVol', key: 'nv', label: 'NOTES', color: '#9fe8c0', max: 100, def: 0, reset: 0, box: 'topFaders', fmt: p => Math.round(p) + '%' }
   ];
   const pending = new Map();
   let rafOn = false;
@@ -853,16 +859,12 @@ input[type=password] { height: 40px; border-radius: 8px; border: 1px solid var(-
 
   // Explicit performance reset; startup and authored cue values stay as
   // they are. Send every value even if its local readout already matches.
-  const SHOW_DEFAULTS = {
-    lpf: 1000, hpf: 0, slideRate: 500, vol: 100,
-    finaleDrone: 0, finalePiano: 0, finaleChoir: 0, finaleAmb: 0,
-    finaleHum: 0, finaleSun: 0, finaleWind: 0, finaleSunLayer: 100, brushVol: 0, heartMaster: 0,
-    screenGate: 100, mwtsVolume: 0, textOpacity: 95
-  };
+  // Each fader's place here is its row's own reset (its def, the startup
+  // value, when it names none), so a new fader can never land on undefined.
   $('defaults').onclick = () => {
     const now = performance.now();
     for (const f of FADERS) {
-      f.pos = SHOW_DEFAULTS[f.id];
+      f.pos = typeof f.reset === 'number' ? f.reset : f.def;
       f.touchedAt = now;
       f.draw();
       queueCtl(f.id, f.pos);
@@ -1146,8 +1148,11 @@ input[type=password] { height: 40px; border-radius: 8px; border: 1px solid var(-
     drawDots();
     const sl = m.sl || {};
     const now = performance.now();
+    // a fader with no short key is a marked remote control, reported by its
+    // id in sl.rc (platform/presentation-receiver.js, core/remote-controls.js)
+    const rc = sl.rc && typeof sl.rc === 'object' ? sl.rc : {};
     for (const f of FADERS) {
-      const v = sl[f.key];
+      const v = f.key ? sl[f.key] : rc[f.id];
       // A new cue restores its authored faders even just after a gesture.
       // Same-cue reports keep the grace period so a delayed echo cannot
       // fight the operator's finger.

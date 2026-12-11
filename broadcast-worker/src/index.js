@@ -262,6 +262,59 @@ const TOKEN_RE = /^[\w-]{8,64}$/;
 // taken its id: the client must not reconnect on it (touch/hall.js).
 export const REPLACED = 4000;
 
+// ---------- the room bus (core/room-bus.js) ----------
+// Many people writing into one room at once, for the scenes beyond the
+// brush: particle people, tosses into the Sun, typed worries. Two new type
+// names, and nothing else in the hall changes for them; a stroke, a phase,
+// a deal take exactly the path they took before.
+//
+//   page -> hall   {t:'bp', y:'people.pos', b:<body>}   presence
+//                  {t:'be', y:'toss.ball',  b:<body>}   a one-shot event
+//   hall -> page   {t:'bs', you, ids, ps:[[id, y, b], ..]}   right after hello
+//                  {t:'bb', ps:[[id, y, b], ..], es:[[id, y, b], ..]}   a batch
+//
+// y is '<scene>.<type>'; b any JSON. Presence is kept, the latest per
+// member per type, and reaches everyone (whatever the drawing phase) in one
+// batch every BUS_TICK_MS, only the members whose presence changed since
+// the last. A joiner is handed all of it at once in 'bs', so a late joiner
+// sees everyone. Events are relayed to everyone once, in the same batch
+// (the sender included: its page drops its own). A member that leaves is
+// announced by the hall's own {t:'peer', on:0}, and its presence let go.
+// The presence lives in memory and, at each batch, on its member's socket
+// attachment, so a hall woken from hibernation rebuilds it (presAll).
+//
+// The numbers. A presence body of about 40 characters ({x, y, h}) makes a
+// batch entry of about 55. The page sends presence at most 5 times a
+// second (core/room-bus.js PRES_MS), so:
+//   30 people:  in  150 messages/s;  out 5 batches/s x 30 sockets = 150
+//               messages/s, each ~1.7 KB: ~8 KB/s per phone, ~250 KB/s
+//               out of the hall in all.
+//   100 people: in  500 messages/s;  out 500 messages/s, each ~5.5 KB:
+//               ~28 KB/s per phone, ~2.8 MB/s out of the hall.
+// The worst case is bounded whatever the pages do: a frame is at most
+// BUS_BATCH_MAX characters (presence past it waits for the next tick, in
+// order), so no socket is sent more than 80 KB/s, and the hall's outbound
+// messages are 5 per member per second, never N squared. Per member,
+// presence past BUS_PRES_RATE a second (burst BUS_PRES_BURST) and events
+// past BUS_EVENT_RATE (burst BUS_EVENT_BURST) are dropped; the room as a
+// whole relays at most BUS_EVENTS_TICK events a tick (50 a second), holding
+// up to BUS_EVENT_QUEUE more. Nothing on this path touches storage.
+// Text is only capped in size here: a scene that shows typed words to the
+// room does its own filtering.
+const BUS_TICK_MS = 200;
+const BUS_TYPE_RE = /^[A-Za-z][\w-]{0,23}\.[A-Za-z][\w-]{0,23}$/;
+const BUS_PRES_MAX = 256;     // a presence body, JSON characters
+const BUS_EVENT_MAX = 512;    // an event body, JSON characters
+const BUS_RAW_MAX = 1024;     // a whole bus message as it arrives
+const BUS_PRES_TYPES = 4;     // presence types kept per member
+const BUS_PRES_RATE = 6, BUS_PRES_BURST = 10;   // a second, per member
+const BUS_EVENT_RATE = 2, BUS_EVENT_BURST = 5;  // a second, per member
+const BUS_EVENTS_TICK = 10;   // events relayed a tick, the whole room
+const BUS_EVENT_QUEUE = 64;   // events waiting past that; more are dropped
+const BUS_BATCH_MAX = 16384;  // characters of one batch frame
+const BUS_ATTACH_MAX = 2000;  // a socket attachment's limit is 2048 bytes
+export const BUS_LIMITS = { BUS_TICK_MS, BUS_PRES_MAX, BUS_EVENT_MAX, BUS_RAW_MAX, BUS_PRES_TYPES, BUS_PRES_RATE, BUS_PRES_BURST, BUS_EVENT_RATE, BUS_EVENT_BURST, BUS_EVENTS_TICK, BUS_EVENT_QUEUE, BUS_BATCH_MAX };
+
 export class Hall {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -269,7 +322,135 @@ export class Hall {
     // the tape counter, only a cache of the last stored key: null until the
     // first write after construction seeds it from storage (see The tape)
     this.tapeN = null;
+    // the room bus's memory (busState), built on first use
+    this.bus = null;
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  // ---------- the room bus (see the constants above) ----------
+  busClock() { return Date.now(); }
+  // pres: id -> Map(y -> body JSON); dirty: id -> Set(y) not yet batched;
+  // keep: ids whose presence the attachments have not yet caught; ev: event
+  // entries waiting; rate: id -> token buckets. pres is rebuilt from the
+  // attachments when the hall wakes with none.
+  busState() {
+    if (!this.bus) {
+      const pres = new Map();
+      for (const w of this.members()) {
+        const a = w.deserializeAttachment();
+        if (a && a.p && typeof a.p === 'object') pres.set(a.id, new Map(Object.entries(a.p)));
+      }
+      this.bus = { pres, dirty: new Map(), keep: new Set(), ev: [], rate: new Map(), timer: 0, last: -1e12 };
+    }
+    return this.bus;
+  }
+  busAllow(id, kind) {
+    const b = this.busState();
+    const now = this.busClock();
+    let r = b.rate.get(id);
+    if (!r) { r = { p: BUS_PRES_BURST, e: BUS_EVENT_BURST, at: now }; b.rate.set(id, r); }
+    const dt = Math.max(0, now - r.at) / 1000;
+    r.at = now;
+    r.p = Math.min(BUS_PRES_BURST, r.p + dt * BUS_PRES_RATE);
+    r.e = Math.min(BUS_EVENT_BURST, r.e + dt * BUS_EVENT_RATE);
+    if (r[kind] < 1) return false;
+    r[kind] -= 1;
+    return true;
+  }
+  // A {t:'bp'} or {t:'be'} from member me: checked, kept or queued, never
+  // relayed on the spot.
+  busIn(me, msg, raw) {
+    if (raw.length > BUS_RAW_MAX || typeof msg.y !== 'string' || !BUS_TYPE_RE.test(msg.y)) return;
+    const pres = msg.t === 'bp';
+    let body;
+    try { body = JSON.stringify(msg.b === undefined ? null : msg.b); } catch (e) { return; }
+    if (body.length > (pres ? BUS_PRES_MAX : BUS_EVENT_MAX)) return;
+    const b = this.busState();
+    if (pres) {
+      let mine = b.pres.get(me.id);
+      if (!mine) { mine = new Map(); b.pres.set(me.id, mine); }
+      if (!mine.has(msg.y) && mine.size >= BUS_PRES_TYPES) return;
+      if (!this.busAllow(me.id, 'p')) return;
+      mine.set(msg.y, body);
+      let d = b.dirty.get(me.id);
+      if (!d) { d = new Set(); b.dirty.set(me.id, d); }
+      d.add(msg.y);
+      b.keep.add(me.id);
+    } else {
+      if (!this.busAllow(me.id, 'e')) return;
+      if (b.ev.length >= BUS_EVENTS_TICK + BUS_EVENT_QUEUE) return;
+      b.ev.push('[' + me.id + ',' + JSON.stringify(msg.y) + ',' + body + ']');
+    }
+    this.busSchedule();
+  }
+  busSchedule() {
+    const b = this.busState();
+    if (b.timer || (!b.dirty.size && !b.ev.length)) return;
+    const wait = Math.max(0, b.last + BUS_TICK_MS - this.busClock());
+    b.timer = setTimeout(() => { b.timer = 0; this.busFlush(); }, wait);
+  }
+  // One batch to everyone: events first (up to BUS_EVENTS_TICK), then the
+  // changed presence in arrival order, until the frame is full; what does
+  // not fit waits for the next tick. Then the attachments catch up.
+  busFlush() {
+    const b = this.busState();
+    if (b.timer) { clearTimeout(b.timer); b.timer = 0; }
+    b.last = this.busClock();
+    const head = '{"t":"bb","ps":[', mid = '],"es":[', tail = ']}';
+    let size = head.length + mid.length + tail.length;
+    const es = [], ps = [];
+    while (b.ev.length && es.length < BUS_EVENTS_TICK && size + b.ev[0].length + 1 <= BUS_BATCH_MAX) {
+      const e = b.ev.shift();
+      es.push(e); size += e.length + 1;
+    }
+    let full = false;
+    for (const [id, ys] of b.dirty) {
+      const mine = b.pres.get(id);
+      for (const y of ys) {
+        const body = mine && mine.get(y);
+        if (body === undefined) { ys.delete(y); continue; }
+        const e = '[' + id + ',' + JSON.stringify(y) + ',' + body + ']';
+        if (size + e.length + 1 > BUS_BATCH_MAX && (ps.length || es.length)) { full = true; break; }
+        ps.push(e); size += e.length + 1;
+        ys.delete(y);
+      }
+      if (!ys.size) b.dirty.delete(id);
+      if (full) break;
+    }
+    const members = this.members();
+    if (ps.length || es.length) {
+      const out = head + ps.join(',') + mid + es.join(',') + tail;
+      for (const w of members) { try { w.send(out); } catch (e) {} }
+    }
+    if (b.keep.size) {
+      for (const w of members) {
+        const a = w.deserializeAttachment();
+        if (!a || !b.keep.has(a.id)) continue;
+        const mine = b.pres.get(a.id);
+        const next = Object.assign({}, a, { p: mine ? Object.fromEntries(mine) : {} });
+        // a record too large to keep there stays in memory only
+        if (JSON.stringify(next).length <= BUS_ATTACH_MAX) w.serializeAttachment(next);
+      }
+      b.keep.clear();
+    }
+    this.busSchedule();
+  }
+  // The joiner's first bus frame: who is here and everyone's presence.
+  busSnapshot(you, ids) {
+    const b = this.busState();
+    const ps = [];
+    for (const [id, mine] of b.pres) {
+      for (const [y, body] of mine) ps.push('[' + id + ',' + JSON.stringify(y) + ',' + body + ']');
+    }
+    return '{"t":"bs","you":' + you + ',"ids":' + JSON.stringify(ids) + ',"ps":[' + ps.join(',') + ']}';
+  }
+  // A member gone: its presence, its place in the batch and its rates.
+  busGone(id) {
+    if (!this.bus) return;
+    this.bus.pres.delete(id);
+    this.bus.dirty.delete(id);
+    this.bus.keep.delete(id);
+    this.bus.rate.delete(id);
   }
 
   // The sockets present, less any a newer socket of the same device has
@@ -543,6 +724,9 @@ export class Hall {
     try {
       pair[1].send(JSON.stringify({ t: 'hello', you: id, phase: st.phase, round: st.round, ms: st.ms, sm: st.sm, sz: st.sz, rt: st.rt, sr: st.sr, nb: st.nb, nt: st.nt, ids, conduct: conduct ? 1 : 0 }));
     } catch (e) {}
+    // the room bus's roster and everyone's presence, straight after hello
+    // (touch/hall.js keeps hello to itself; this reaches the page's bus)
+    try { pair[1].send(this.busSnapshot(id, ids)); } catch (e) {}
     const arrived = JSON.stringify({ t: 'peer', id, on: 1 });
     for (const w of this.members()) {
       if (this.idOf(w) !== id) { try { w.send(arrived); } catch (e) {} }
@@ -613,6 +797,12 @@ export class Hall {
       if (me.conduct) await this.wipe();
       return;
     }
+    // the room bus: presence and events reach everyone, batched, whatever
+    // the phase (see the room bus above); never the routes below
+    if (msg.t === 'bp' || msg.t === 'be') {
+      this.busIn(me, msg, message);
+      return;
+    }
     // Everything else is the member speaking to its group: a stroke
     // ({t:'s'}), or whatever a later experience adds. Stamped with the
     // sender and relayed to the group; a stroke also lands on the tape,
@@ -657,6 +847,8 @@ export class Hall {
     for (const w of this.members()) {
       try { w.send(gone); } catch (e) {}
     }
+    // and the room bus lets its presence go
+    this.busGone(me.id);
     this.tellGroups(await this.step());
     // An empty hall keeps everything: the tape and its epoch (the drawings
     // outlive the drawers, until a {t:'wipe'}), and the phase, the id

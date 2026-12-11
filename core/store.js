@@ -63,7 +63,11 @@ import { initBrushState, brushStateOf, applyBrushState, brushWireOf, applyBrushW
 import { initFireworkState, fireworkStateOf, applyFireworkState } from './schema-fireworks.js';
 import { initConfettiState, confettiStateOf, applyConfettiState } from './schema-confetti.js';
 import { FX_NAMES } from './word-fx.js';
-import { showsSlides } from './presenting.js';
+// The registered scenes' state (core/scenes.js), which imports nothing, and
+// the room's clock their moments are stamped with (core/room-clock.js).
+import { setSceneHooks, sceneInit, sceneStateInto, sceneApply, sceneHasMachine, sceneMachineOf, sceneMachineApply } from './scenes.js';
+import { roomClockMs } from './room-clock.js';
+import { showsSlides, followerPage } from './presenting.js';
 
 // State that exists only in v1, kept out of the shared STORE object. v0's
 // saveSettings() writes a fixed list of keys, so anything v1 added to the
@@ -458,9 +462,12 @@ function applyWordFxState(s, x) {
   for (const k of WORD_FX_NUMS) if (Number.isFinite(x[k])) s[k] = x[k];
 }
 
+// The registered scenes' shared state goes last (core/scenes.js
+// sceneStateInto), after every old field, so with no scenes on the page the
+// record is exactly what it always was.
 function buildExtra() {
-  return Object.assign(flowerStateOf(S), kaleidoStateOf(S), particleStateOf(S), sunStateOf(S), slidesStateOf(S), heartbeatStateOf(S), fireworkStateOf(S), confettiStateOf(S), mixStateOf(S), seqStateOf(S),
-                       wordFxStateOf(S), brushWireOf(S));
+  return sceneStateInto(S, Object.assign(flowerStateOf(S), kaleidoStateOf(S), particleStateOf(S), sunStateOf(S), slidesStateOf(S), heartbeatStateOf(S), fireworkStateOf(S), confettiStateOf(S), mixStateOf(S), seqStateOf(S),
+                       wordFxStateOf(S), brushWireOf(S)));
 }
 
 // Each layer's helper picks out only its own fields and leaves S alone for
@@ -480,22 +487,52 @@ function applyExtra(x) {
   applySeqState(S, x);
   applyWordFxState(S, x);
   applyBrushWire(S, x);
+  sceneApply(S, x);
 }
 
 function writeNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
   if (!storage) return;
+  // A follower page writes its machine's own settings alone (followerOwn).
+  const follower = followerPage();
   if (dirtyShared) {
     dirtyShared = false;
-    const out = buildSettings();
-    out[WRITER_KEY] = TAB_ID + ':' + (++writeCount);
-    try { storage.set(STORE, JSON.stringify(out)); } catch (e) { /* quota or a disabled store; the run keeps going without persistence */ }
+    const out = follower ? followerOwn() : buildSettings();
+    if (out) {
+      out[WRITER_KEY] = TAB_ID + ':' + (++writeCount);
+      try { storage.set(STORE, JSON.stringify(out)); } catch (e) { /* quota or a disabled store; the run keeps going without persistence */ }
+    }
   }
   if (dirtyExtra) {
     dirtyExtra = false;
-    try { storage.set(EXTRA_KEY, JSON.stringify(buildExtra())); } catch (e) { /* same */ }
+    if (!follower) try { storage.set(EXTRA_KEY, JSON.stringify(buildExtra())); } catch (e) { /* same */ }
   }
+}
+
+// A follower page (?follow=, ?livestream; core/presenting.js followerPage)
+// only watches somebody else's scene, so it saves none of it: the everyday
+// page in that browser opens on its own scene, not the last show's. This
+// machine's own settings (MACHINE_KEYS: the Render section, Sun quality and
+// the like) are still its own and still save, put into the shared record as
+// it stands on disk. The extra record holds none of them and is not written
+// at all. Null when none differs from what is on disk, so a follower that
+// only watches writes nothing. A browser with nothing saved gets a record
+// of these keys alone, which load() takes with every other field at its
+// default.
+function followerOwn() {
+  let rec = null;
+  try { rec = JSON.parse(storage.get(STORE) || 'null'); } catch (e) { rec = null; }
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) rec = {};
+  const mine = buildSettings();
+  let moved = false;
+  for (let i = 0; i < MACHINE_KEYS.length; i++) {
+    const k = MACHINE_KEYS[i];
+    if (mine[k] === undefined || rec[k] === mine[k]) continue;
+    rec[k] = mine[k];
+    moved = true;
+  }
+  return moved ? rec : null;
 }
 
 // Trailing, but without re-arming a timer on every call. A slider drag calls
@@ -877,6 +914,32 @@ function loadBrush() {
   applyBrushState(S, x);
 }
 
+// The registered scenes' machine keys (core/scenes.js: what a scene lists
+// under `machine`) keep a record of their own, for Live Sound's and the
+// Brush's reason: the shared object and the extra record are the snapshot,
+// so nothing kept here rides a preset, a Journey step or the broadcast. A
+// scene's rows save through its context (core/scenes.js sceneCtx), which
+// lands here: the session as any row saves it, and this record too when any
+// scene on the page has machine keys. With none, it is never written.
+const SCENES_KEY = 'signal.v1.scenes';
+function saveScene() {
+  save();
+  if (sceneHasMachine()) saveKey(SCENES_KEY, sceneMachineOf(S));
+}
+function loadSceneMachine() {
+  if (!sceneHasMachine()) return;
+  let x;
+  try { x = JSON.parse(readKey(SCENES_KEY) || 'null'); } catch (e) { x = null; }
+  sceneMachineApply(S, x);
+}
+// The room's ms inside a room, else this machine's Date.now, the same
+// timebase (the relay answers a time probe with its own Date.now).
+function sceneNow() {
+  const r = roomClockMs();
+  return r === r ? r : Date.now();
+}
+setSceneHooks({ save: saveScene, now: sceneNow });
+
 // The v0 hue-band buttons derive their own label from hueLo/hueSpan rather
 // than storing a name, so load() does the same derivation the schema's Hue
 // range control uses. Duplicated in both places on purpose: the schema needs
@@ -898,6 +961,7 @@ export function load() {
   initFireworkState(S);
   initConfettiState(S);
   initBrushState(S);
+  sceneInit(S);
   if (!storage) return false;
   let s;
   try { s = JSON.parse(storage.get(STORE) || '{}'); } catch (e) { s = {}; }
@@ -915,6 +979,7 @@ export function load() {
   applyExtra(x);
   loadLive();
   loadBrush();
+  loadSceneMachine();
   return first;
 }
 

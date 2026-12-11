@@ -29,7 +29,8 @@ import {
   broadcastAvailable, broadcastVersion, broadcastCount, broadcastName, broadcastActive, broadcastStatus,
   broadcastWatchLabel, broadcastToggle, broadcastAdd, broadcastRemove, broadcastCopyLink,
   broadcastHasKey, broadcastSetKey, broadcastLinkTarget, broadcastSetLinkTarget,
-  broadcastEvent, broadcastSetEvent, broadcastHasUnlock, broadcastUnlockLabel, broadcastSetUnlock
+  broadcastEvent, broadcastSetEvent, broadcastHasUnlock, broadcastUnlockLabel, broadcastSetUnlock,
+  showLinks, showLinkCopy
 } from '../../core/broadcast.js';
 import { liveOnAir, liveSetOnAir, liveAirLabel, liveAirSending } from '../../core/live-audio.js';
 import { muteFollowersOn, setMuteFollowers } from '../../core/follow-mute.js';
@@ -42,6 +43,7 @@ import { JOURNEY_ACCENT } from './journey.js';
 import { COLOR, TYPE, TRACK, W, RADIUS, LAYOUT, MOTION, SPACE } from '../theme.js';
 import { BUILD } from '../../core/version.js';
 import { camInset } from '../../core/camera.js';
+import { activeScenes } from '../../core/scenes.js';
 
 // Live Video ('camera', core/schema-camera.js) sits after Live Sound and its
 // Reverb, the inputs together, ahead of this machine's Render and Settings.
@@ -60,6 +62,18 @@ const SECTION_SWITCH = {
   sun: 'sunOn', slides: 'slidesOn', heartbeat: 'heartbeatOn',
   sound: 'audioOn', audio: 'aTone', music: 'musicOn', atmosphere: 'ambOn', reverb: 'musicRevOn'
 };
+
+// The registered scenes (core/scenes.js): each one's section, in manifest
+// order after the Sun's, ahead of the sound, with its switch (<id>On) in
+// the header. Read once, before the groups below are built.
+{
+  let at = DRAWER_SECTIONS.indexOf('sound');
+  for (const sc of activeScenes()) {
+    if (DRAWER_SECTIONS.indexOf(sc.id) >= 0) { console.warn('[scenes] ' + sc.id + ': a drawer section has that id already'); continue; }
+    DRAWER_SECTIONS.splice(at < 0 ? DRAWER_SECTIONS.length : at++, 0, sc.id);
+    SECTION_SWITCH[sc.id] = sc.onKey;
+  }
+}
 
 // The controls a sub-drawer's strip carries as its switch (the schema's
 // switchId, a voice's own on/off): drawn on the strip only, so, like a
@@ -1117,15 +1131,7 @@ function sessionRow(ui, i) {
     const lh = ui.hover;
     if (lh) { ui.setCursorHint('pointer'); noteTip(lid, chipX, cy, bcLinkW, TIP_BC_LINK, FOOT_CHIP_H); }
     if (ui.clicked) { broadcastCopyLink(i); bcLinkFlashRow = i; bcLinkFlashUntil = ui.t + 1400; }
-    const hv = ui.spring(lid, lh ? 1 : 0, MOTION.hover);
-    ui.dl.rect(chipX, cy, bcLinkW, FOOT_CHIP_H, RADIUS.pill, hv > 0.5 ? COLOR.wellHi : COLOR.well, 1, COLOR.lineSoft, 0, 0);
-    if (bcLinkFlashRow === i && ui.t < bcLinkFlashUntil) {
-      const is = 10;
-      ui.dl.icon(ICON.CHECK, chipX + (bcLinkW - is) / 2, cy + (FOOT_CHIP_H - is) / 2, is, is, COLOR.good, 1.6, 0);
-    } else {
-      ui.text.draw(ui.dl, BC_LINK_LABEL, chipX + bcLinkW / 2, cy + FOOT_CHIP_H / 2 + 4, TYPE.xs, W.regular,
-                   lh ? COLOR.ink : COLOR.inkDim, 1, TRACK.ui, 1);
-    }
+    linkChip(ui, lid, chipX, cy, lh, bcLinkFlashRow === i && ui.t < bcLinkFlashUntil);
   }
   // In edit mode the row takes no click, as a preset chip no longer loads
   // then, so a press meant for an × can never start a broadcast instead.
@@ -1159,6 +1165,68 @@ function sessionRow(ui, i) {
   sessionMode(ui, i);
   ui.popScope();
   return del;
+}
+
+// The Link chip's face: the pill at its cached width, its label, or for a
+// moment after a click (flash) a green check to say the link is on the
+// clipboard. A session's row and the talk's addresses (showLinkRows) wear it.
+function linkChip(ui, id, chipX, cy, hover, flash) {
+  const hv = ui.spring(id, hover ? 1 : 0, MOTION.hover);
+  ui.dl.rect(chipX, cy, bcLinkW, FOOT_CHIP_H, RADIUS.pill, hv > 0.5 ? COLOR.wellHi : COLOR.well, 1, COLOR.lineSoft, 0, 0);
+  if (flash) {
+    const is = 10;
+    ui.dl.icon(ICON.CHECK, chipX + (bcLinkW - is) / 2, cy + (FOOT_CHIP_H - is) / 2, is, is, COLOR.good, 1.6, 0);
+  } else {
+    ui.text.draw(ui.dl, BC_LINK_LABEL, chipX + bcLinkW / 2, cy + FOOT_CHIP_H / 2 + 4, TYPE.xs, W.regular,
+                 hover ? COLOR.ink : COLOR.inkDim, 1, TRACK.ui, 1);
+  }
+}
+
+// The talk's addresses (core/broadcast.js showLinks), under Presentation mode
+// at the foot of Your settings, only once the show's login is in and never
+// on a viewer's page: nothing drawn and no space taken otherwise. A row a
+// name and its address; a click anywhere on it copies the address and says
+// so, the Link chip at its right flashing its check, as a session's does.
+// The address is cut at the chip's edge when the drawer is too narrow.
+// Drawn here, not in the schema: they are not settings.
+const TIP_SHOW_LINK = 'Copy this address';
+let slNameW = 0, slList = null, slTextW = null;
+let slFlashRow = -1, slFlashUntil = 0;
+function showLinkRows(ui) {
+  const links = showLinks();
+  if (!links) return;
+  measureBroadcast(ui);
+  if (slList !== links) {
+    slList = links;
+    slNameW = 0;
+    slTextW = new Float32Array(links.length);
+    for (let i = 0; i < links.length; i++) {
+      slNameW = Math.max(slNameW, ui.text.measure(links[i].label, TYPE.sm, W.regular));
+      slTextW[i] = ui.text.measure(links[i].text, TYPE.xs, W.regular);
+    }
+  }
+  ui.text.lineMetrics(TYPE.sm, ui._lm);
+  for (let i = 0; i < links.length; i++) {
+    const h = touchAware(ui, BC_ROW_H);
+    ui.nextRect(h);
+    const x = ui.rx, y = ui.ry, w = ui.rw;
+    const id = ui.idx('drawer.showLink', i);
+    ui.interact(id, x, y, w, h, false);
+    const hov = ui.hover;
+    if (hov) { ui.setCursorHint('pointer'); noteTip(id, x, y, w, TIP_SHOW_LINK, h); }
+    // a press arms the page's clipboard for iOS, as the copy chips' does
+    if (ui.pressed) ui.copyHeld = true;
+    if (ui.clicked) { showLinkCopy(i); slFlashRow = i; slFlashUntil = ui.t + 1400; }
+    const chipX = x + w - bcLinkW, cy = y + (h - FOOT_CHIP_H) / 2;
+    linkChip(ui, id, chipX, cy, hov, slFlashRow === i && ui.t < slFlashUntil);
+    const base = y + h / 2 + (ui._lm.ascent - ui._lm.descent) / 2;
+    ui.text.draw(ui.dl, links[i].label, x, base, TYPE.sm, W.regular, COLOR.inkDim, 0, TRACK.ui, 1);
+    const ax = x + slNameW + SPACE.md, room = chipX - SPACE.sm - ax;
+    const cut = slTextW[i] > room;
+    if (cut) ui.dl.pushClip(ax, y, room > 0 ? room : 0, h);
+    ui.text.draw(ui.dl, links[i].text, ax, base, TYPE.xs, W.regular, hov ? COLOR.ink : COLOR.inkDim, 0, TRACK.ui, 1);
+    if (cut) ui.dl.popClip();
+  }
 }
 
 // The session's mode, one indent in under its row, inside the row's scope so
@@ -1505,6 +1573,8 @@ export function drawDrawer(ui, app) {
         }
       }
       for (let k = grp.closeEnd; k > 0; k--) closeRun(ui);
+      // the talk's addresses, under Presentation mode's rows (showLinkRows)
+      if (grp.sec === 'settings') showLinkRows(ui);
     }
     ui.endGroup();
     if (AUDIO_SECTION_IDS.has(grp.sec) &&

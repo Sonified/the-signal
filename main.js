@@ -19,10 +19,23 @@
 // where platform/host.js supplies the worker's platform, and the few calls
 // that start or steer the sound are left to the page, which hears about them
 // through the audio link (core/audio-link.js) once a frame.
+//
+// The schema first, on purpose. core/store.js and the schema files import
+// each other (store.js loads every layer's schema file for its state, and
+// each of those takes save() from store.js), an import loop of 18 modules.
+// A loop is safe only when entered at the right module: entered at any of
+// the other 17, one of them reads a value another has not made yet ("Cannot
+// access X before initialization") and the page dies at boot, as it did on
+// 2026-11-24 (core/camera-size.js tells that story). core/schema.js is the
+// one safe door, and until now the page only happened to reach it first,
+// through platform/worker-bridge.js. Named here, no import added above or
+// below can change which door is used. tools/graph.test.mjs checks that
+// every entry point still meets core/schema.js first.
+import './core/schema.js';
 import { S, STORE } from './js/state.js';
 import { seedParticles, seedTunnel } from './js/sim.js';
 import { setColorFromPicker } from './js/color.js';
-import { ensureAudioGraph, warmDevice, audioOn, heartNudge, heartRestInfo } from './js/audio.js';
+import { ensureAudioGraph, warmDevice, audioOn, heartNudge, heartRestInfo, getContext, getMaster } from './js/audio.js';
 import { prefetchMusic } from './js/audio-prefetch.js';
 import { restoreLive } from './js/livesound.js';
 import { setMediaTransport } from './js/background.js';
@@ -52,6 +65,8 @@ import { createConfetti } from './gpu/confetti.js';
 import { createBrush } from './gpu/brush.js';
 import { createWordCloud } from './gpu/word-cloud.js';
 import { createWordSmoke } from './gpu/word-smoke.js';
+import { createSceneHost } from './gpu/scene-host.js';
+import { activeScenes, scenesNeedPage } from './core/scenes.js';
 import { createText } from './gpu/text-atlas.js';
 import { createUIRenderer } from './gpu/ui-renderer.js';
 import { createBlur } from './gpu/blur.js';
@@ -72,8 +87,9 @@ import { idleTouch } from './js/idle-ahead.js';
 import { replayLive, syncPresetsFromStorage, applyActivePresetState, transitionRemaining } from './core/presets.js';
 import { seedFactoryPresets } from './platform/factory-presets.js';
 import { initBroadcast, broadcastPoke, followMayStart, broadcastAsking, broadcastAnswer, holdFollowJoin, followHeld, followStill, followJoin, followSlideLand, broadcastGoLive, livestreamRoomFor, broadcastAvailable, broadcastSetKey } from './core/broadcast.js';
-import { openBroadcastSocket, makeFollowUrl, broadcastUrlIntent, relayHost, followIntent } from './platform/broadcast-socket.js';
+import { openBroadcastSocket, makeFollowUrl, makeShowUrls, broadcastUrlIntent, relayHost, followIntent } from './platform/broadcast-socket.js';
 import { openBrushHall } from './platform/brush-hall.js';
+import { busTake, busPeer, busSetSend, busSetStrokes } from './core/room-bus.js';
 import { brushField, brushPressing, brushExtra, brushExtraHas, setBrushHall, brushHallState, brushHallGroup, brushHallHand, brushTake, brushMember, setBrushBell, setBrushStarted, brushReplayHold } from './core/brush.js';
 import { CONTINUITY_MAX } from './core/brush-stamps.js';
 import { bypassGlobalFilter } from './core/global-filter.js';
@@ -207,14 +223,17 @@ const drawOnly = !!pageQuery && (pageQuery.has('draw') && !!followRoom) || repla
 const presentPage = pageQuery && !followRoom && !replayMode ? presentationRoom(location.search) : null;
 const presentLogin = presentPage && typeof document !== 'undefined' ? presentationLogin() : null;
 // What kind of page this is, said once for everyone who asks whether this
-// screen is presenting (core/presenting.js).
-setPage(presentPage ? PAGE_PRESENTATION : followRoom ? PAGE_FOLLOWER : PAGE_APP);
+// screen is presenting (core/presenting.js), with a presentation's show
+// room, so a rehearsal reopens only its own livestream (core/broadcast.js).
+setPage(presentPage ? PAGE_PRESENTATION : followRoom ? PAGE_FOLLOWER : PAGE_APP, presentPage ? presentPage.room : '');
 // The pages whose work lives on the page thread alone (the show remote's
 // receiver, the broadcast, a follow and its join gate, all below in boot's
 // !inWorker branch) run the engine there too, whatever Render > Engine
 // thread has saved: for this load only, the saved choice untouched
 // (platform/worker-bridge.js startWorkerShell).
-const pageThreadOnly = !!followRoom || !!(pageQuery && presentationRoom(location.search));
+// So do the pages showing a registered scene that needs the page's thread
+// (core/scenes.js: the camera, the DOM or sound).
+const pageThreadOnly = !!followRoom || !!(pageQuery && presentationRoom(location.search)) || (!host.worker && scenesNeedPage());
 
 if (!host.worker && typeof document !== 'undefined') {
   const followAudioGate = document.getElementById('follow-audio-gate');
@@ -376,6 +395,22 @@ async function boot() {
   // The Smoke transition: recorded dissolution, prepared offscreen, played
   // backward for arrival. Builds nothing until first used.
   engine.registerWordSmoke(createWordSmoke(device, format, text));
+  // The registered scenes (core/scenes.js, scenes/index.js), each through
+  // its host (gpu/scene-host.js) in its own slot. A host builds and fetches
+  // nothing until its scene's switch first goes on. Sound is offered on the
+  // page's thread only.
+  const sceneHosts = [];
+  {
+    const sceneBase = {
+      device, format, platform, text, S, build: BUILD, wake: idleWake,
+      audio: inWorker ? null : Object.freeze({ context: getContext, out: getMaster })
+    };
+    for (const sc of activeScenes()) {
+      const h = createSceneHost(sc, sceneBase);
+      sceneHosts.push(h);
+      engine.registerLayer(h, sc.slot);
+    }
+  }
   // The brush (gpu/brush.js): the hand's strokes on the field, and the
   // hall's. It builds nothing until the first stamp or the drawer's picker
   // asks for an atlas; the current set's atlas is the UI renderer's
@@ -412,10 +447,16 @@ async function boot() {
   setBrushBell(inWorker ? linkBell : ringBell);
   let drawLink = null;
   function brushJoinRoom(want) {
-    if (drawLink) { drawLink.close(); drawLink = null; setBrushHall(null); brushHallState(''); }
+    if (drawLink) { drawLink.close(); drawLink = null; setBrushHall(null); brushHallState(''); busSetSend(null); }
     if (!want) return;
+    // The hall's messages and arrivals go to the room bus (core/room-bus.js),
+    // which takes its scenes' types and hands every stroke on to brushTake
+    // as before.
+    busSetStrokes(brushTake);
     drawLink = openBrushHall({ hall: want.room, key: want.key, host: relayHost() },
-      { state: brushHallState, group: brushHallGroup, hand: brushHallHand, message: brushTake }, platform.storage);
+      { state: brushHallState, group: brushHallGroup, hand: brushHallHand, message: busTake, peer: busPeer }, platform.storage);
+    const link = drawLink;
+    busSetSend(m => link.send(m), () => link.you);
     setBrushHall(drawLink, want.room);
   }
 
@@ -676,7 +717,7 @@ async function boot() {
       if (drawOnly) setBrushStarted();
     }
     initBroadcast(
-      { intent: bIntent, open: openBroadcastSocket, followUrl: makeFollowUrl,
+      { intent: bIntent, open: openBroadcastSocket, followUrl: makeFollowUrl, showUrls: makeShowUrls,
         // the live sound's recorder and player (core/live-audio.js)
         media: { record: recordLiveAudio, canRecord: canRecordLiveAudio, player: livePlayer } },
       {
@@ -1287,6 +1328,9 @@ async function boot() {
       ui.dl = uiList;
       if (!livestream) drawDrawer(ui, app);
       drawChrome(ui, app, overlayA, frost);
+      // a registered scene's own controls (its gpu.js ui), under the
+      // drawer and the chrome for the pointer
+      for (let i = 0; i < sceneHosts.length; i++) sceneHosts[i].ui(ui, app);
       // Render > Energy profile button: the copy chip, bottom right, drawer shut
       if (S.energyButton && !panelOpen && !livestream) drawEnergyChip(ui, uiList, text, width, height, true);
       // the dealt hand (ui/screens/hand.js), ahead of the field, which a tap

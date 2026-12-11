@@ -27,7 +27,8 @@
 // A follower (?follow=<room>) applies each arriving snapshot exactly as a
 // preset recall does: replayLive(() => applySnapshot(snap)), so the audio
 // graph and the scene glide to the broadcaster's settings instead of
-// jumping, and the follower's own save() then persists what it is watching.
+// jumping. The follower saves none of what it is watching (core/store.js
+// followerOwn): only its machine's own settings.
 // The running flag rides alongside the snapshot (it is not a setting, so
 // snapshot() does not carry it): the follower's strobe starts and stops with
 // the broadcaster's. Sound still needs the follower's own first gesture, as
@@ -53,7 +54,13 @@
 // Sessions and the broadcast key persist under their own record
 // (signal.broadcast.v1, through store.readKey/saveKey like the presets), so
 // the drawer's list survives a reload, and a session left active reconnects
-// at boot: a demo survives the broadcaster's page refresh.
+// at boot: a demo survives the broadcaster's page refresh. A livestream room
+// (liveStreamRoom below) is the one exception: it reconnects at boot only
+// on the presentation page whose show room streams to it (core/presenting.js,
+// ownLiveRoom), so another tab in the talk laptop's browser never becomes a
+// second broadcaster into the audience's room, and a rehearsal
+// (?presentation=rehearsal) never reopens the real show's. That tab shows the session off and leaves the record's "on" alone
+// (held), so the presentation page's own reload still comes straight back.
 import { S } from '../js/state.js';
 import { setBrushBroadcast, brushTake } from './brush.js';
 import { idleWake, idleMute } from './idle.js';
@@ -76,7 +83,11 @@ import { initLiveAudio, liveAudioCheck, liveFollowNotice, liveFollowChunk, liveF
 import { slidePosition, slideOffset, slideCourseSame, slideSample, slideChanged, slideEnded } from './slide-sync.js';
 import { setGlobalFilterGlideFloor } from './global-filter.js';
 import { camWire, takeCamWire, onCamChange } from './camera.js';
-import { presenting } from './presenting.js';
+import { presenting, presentationPage, presentationRoomName, followerPage } from './presenting.js';
+import { presentUnlocked } from './presentation.js';
+// the registered live acts (core/acts.js): sent with each state, taken by
+// a follower, released with the room
+import { actsInto, actsTake, actsRelease, setActSend } from './acts.js';
 
 const REC_KEY = 'signal.broadcast.v1';
 // Each session's left-off scene (see "where a stream was left" below), by
@@ -99,8 +110,10 @@ const ROOM_MAX = 24;
 // the whole second it was built for (unLabel, unSec), and stale: a change
 // was skipped for this room while nobody watched it (see dozing). sent is
 // the last state message this room was actually sent, and scene the scene
-// it was left on when last ended (see "where a stream was left").
-let sessions = [];   // { name, room, active, sock, status:'off'|'wait'|'live'|'doze'|'dead', watchers, label, event, unlock, unLabel, unSec, stale, sent, scene }
+// it was left on when last ended (see "where a stream was left"). held: on
+// in the record but kept off on this page (a livestream room's session on a
+// page that is not presenting, see ensureLoaded), written back as on.
+let sessions = [];   // { name, room, active, held, sock, status:'off'|'wait'|'live'|'doze'|'dead', watchers, label, event, unlock, unLabel, unSec, stale, sent, scene }
 let key = '';
 let linkTarget = 'live';
 let version = 0;
@@ -129,6 +142,13 @@ function ensureLoaded() {
       // a record from before the modes has neither, and is Open
       one.event = s.mode === 'event';
       one.unlock = Number.isFinite(s.unlock) && s.unlock > 0 ? s.unlock : 0;
+      // A livestream room's session is the presentation page's (broadcastGoLive),
+      // and only the one its own show room streams to (ownLiveRoom): the
+      // show's page reopens "livestream", a rehearsal's "livestream-rehearsal".
+      // Any other comes up off and stays so until a hand turns it on, so
+      // this page opens no socket into another audience's room, nor the
+      // echo, the walk or the drawing room that follow an active session.
+      if (one.active && liveStreamRoom(one.room) && one.room !== ownLiveRoom()) { one.active = false; one.held = true; }
       sessions.push(one);
     }
   }
@@ -155,14 +175,14 @@ function persist() {
   syncEcho();
   const out = { key, linkTarget, sessions: [] };
   for (const s of sessions) {
-    out.sessions.push({ name: s.name, room: s.room, active: s.active,
+    out.sessions.push({ name: s.name, room: s.room, active: s.active || s.held,
                         mode: s.event ? 'event' : 'open', unlock: s.unlock });
   }
   saveKey(REC_KEY, out);
 }
 
 function makeSession(name, room, active) {
-  return { name, room, active, sock: null, status: 'off', watchers: 0, label: '',
+  return { name, room, active, held: false, sock: null, status: 'off', watchers: 0, label: '',
            event: false, unlock: 0, unLabel: '', unSec: -1, stale: false, sent: null, scene: null };
 }
 
@@ -184,11 +204,18 @@ function slugFor(name) {
 // streams to "livestream-<room>", made a room by slugFor's rules, so a
 // rehearsal never lands in the real room.
 export const LIVE_ROOM = 'livestream';
+// Whether a room is one livestreamRoomFor makes: "livestream" or
+// "livestream-<room>". Read by name, so a record saved before the hold
+// existed (the talk laptop's, from the last show) is held too.
+function liveStreamRoom(room) { return room === LIVE_ROOM || room.startsWith(LIVE_ROOM + '-'); }
 export function livestreamRoomFor(presentRoom) {
   const r = String(presentRoom || '').toLowerCase();
   if (!r || r === 'show') return LIVE_ROOM;
   return (LIVE_ROOM + '-' + r).replace(/[^a-z0-9]+/g, '-').slice(0, ROOM_MAX).replace(/^-+|-+$/g, '');
 }
+// The livestream room this page broadcasts to by itself: its show room's
+// on a presentation page (core/presenting.js), none on any other.
+function ownLiveRoom() { return presentationPage() ? livestreamRoomFor(presentationRoomName()) : ''; }
 
 // ---------- broadcasting ----------
 
@@ -212,13 +239,21 @@ function liveCount() {
 // died (relay unreachable, wrong key) is not retried until every session
 // has gone off.
 const ECHO_ROOM = 'live';
+// A rehearsal's twin goes to a room of its own ("livestream-rehearsal" ->
+// "live-rehearsal", phones on meditatewiththesun.com/?event=live-rehearsal),
+// never to "live", which every event's printed QR follows. Every other page
+// echoes into "live" as before.
+function echoRoom() {
+  const own = ownLiveRoom();
+  return own && own !== LIVE_ROOM ? ECHO_ROOM + own.slice(LIVE_ROOM.length) : ECHO_ROOM;
+}
 let echo = null;
 function syncEcho() {
   if (!available || !bits || followSock) return;
   let any = false, own = false;
-  for (const s of sessions) if (s.active) { any = true; if (s.room === ECHO_ROOM) own = true; }
+  for (const s of sessions) if (s.active) { any = true; if (s.room === echoRoom()) own = true; }
   if (any && !own) {
-    if (!echo) echo = makeSession(ECHO_ROOM, ECHO_ROOM, false);
+    if (!echo) echo = makeSession(echoRoom(), echoRoom(), false);
     if (echo.active || echo.status === 'dead' || !key) return;
     echo.active = true;
     openSession(echo);
@@ -226,6 +261,40 @@ function syncEcho() {
     if (echo.active) { echo.active = false; closeSession(echo, true); }
     echo = null;
   }
+}
+
+// ---------- the talk's addresses ----------
+// The four addresses a talk needs on the day, listed under Presentation mode
+// in the drawer (ui/screens/drawer.js showLinkRows): the laptop's page, the
+// iPad's controller, the viewers' livestream and the phones' twin on
+// meditatewiththesun.com. Only once this browser holds the show's login
+// (core/presentation.js presentUnlocked), and never on a viewer's page: null
+// otherwise, so the drawer draws nothing and takes no space. Each is made
+// from the rooms this page really uses (its show room, the livestream room
+// that streams to, the echo room above), so a rehearsal lists its own; the
+// platform builds them on the page's own origin (bits.showUrls, platform/
+// broadcast-socket.js makeShowUrls). No key or password ever rides them.
+// Not settings: never saved, never in a preset, a step or a state message.
+// Built once per show room, so the drawer's every-frame read allocates
+// nothing.
+const SHOW_LINK_LABELS = ['Laptop', 'iPad', 'Viewers', 'Phones'];
+let showLinkList = null, showLinkRoom = null;
+export function showLinks() {
+  if (!available || followSock || followerPage() || !bits || !bits.showUrls || !presentUnlocked()) return null;
+  const room = presentationRoomName();
+  if (showLinkList && showLinkRoom === room) return showLinkList;
+  const urls = bits.showUrls(room, livestreamRoomFor(room), echoRoom());
+  showLinkList = SHOW_LINK_LABELS.map((label, i) => ({ label, url: urls[i], text: String(urls[i]).replace(/^https?:\/\//, '') }));
+  showLinkRoom = room;
+  return showLinkList;
+}
+
+// Copies address i and says so, as a session's Link chip does.
+export function showLinkCopy(i) {
+  const l = showLinks();
+  if (!l || !l[i]) return;
+  hooks.copy(l[i].url);
+  hooks.notify('Link copied: ' + l[i].text);
 }
 
 // A state message carries its own timing: `at`, the shared-clock moment it
@@ -365,7 +434,9 @@ function stateBody(glide) {
   sentSp = slideSample(hooks.slideNow ? hooks.slideNow() : null);
   sentSpClock = !isNaN(clockOff);
   sentSpMs = hooks.now();
-  const msg = JSON.stringify({
+  // the registered live acts (core/acts.js actsInto) go after every field
+  // below; with none registered the message is exactly these fields
+  const msg = JSON.stringify(actsInto({
     t: 'state', run: !!hooks.isRunning(), snap: wireSettings(),
     at: isNaN(clockOff) ? undefined : hooks.now() + clockOff, glide,
     wk: sentRepeating ? 1 : 0, tw: fillGlides(), ns: nextSlide(), sp: sentSp || undefined,
@@ -377,7 +448,7 @@ function stateBody(glide) {
     gt: S.screenGate < 1 ? Math.round(Math.max(0, +S.screenGate || 0) * 1000) / 1000 : undefined,
     // Mute followers (core/follow-mute.js): every follower silent, no volume shown
     fm: muteFollowersOn() ? 1 : undefined
-  });
+  }));
   return msg.slice(0, -1);
 }
 
@@ -440,7 +511,7 @@ export function broadcastDrawing(on) {
 export function broadcastDrawingOn() { return drawShow; }
 
 function stateFor(s, body) {
-  if (drawShow && drawRoomName && s.room === ECHO_ROOM) body += ',"dr":' + JSON.stringify(drawRoomName);
+  if (drawShow && drawRoomName && s.room === echoRoom()) body += ',"dr":' + JSON.stringify(drawRoomName);
   if (!s.event) return body + ',"ev":0}';
   if (!s.unlock || isNaN(clockOff)) return body + ',"ev":1}';
   return body + ',"ev":1,"un":' + Math.round(s.unlock - Date.now() + hooks.now() + clockOff) + '}';
@@ -499,6 +570,8 @@ function releaseLiveActs() {
   takeDuck(null);
   S.screenGate = 1;
   if (hooks.slideFollow) hooks.slideFollow('', true);
+  // and every registered act (core/acts.js)
+  actsRelease();
 }
 
 // ---------- dozing ----------
@@ -1084,6 +1157,8 @@ function setLabel(s) {
 }
 
 function openSession(s) {
+  // opened on this page by a hand, the URL or the login: no longer held
+  s.held = false;
   s.status = 'wait';
   s.watchers = 0;
   setLabel(s);
@@ -1240,9 +1315,9 @@ export function broadcastToggle(i) {
 
 // ---------- where a stream was left ----------
 // Ending a stream leaves its followers where they are: each keeps playing the
-// last state it was sent, and saves it as its own. So when the broadcaster
-// ends a session from its switch, the scene that room was last sent is kept
-// with the session (the snapshot out of sent, the exact state message, without
+// last state it was sent, in memory (a follower page saves no scene). So
+// when the broadcaster ends a session from its switch, the scene that room
+// was last sent is kept with the session (the snapshot out of sent, the exact state message, without
 // the run flag and timing that ride beside it), stamped with when. A reload, a lost link
 // and a doze are not endings and keep nothing, and a session that sent its
 // room nothing since the page loaded keeps whatever it already had, since
@@ -1429,6 +1504,7 @@ function parseUnlock(text) {
 //   intent      what the URL asked for, or null
 //   open        openBroadcastSocket
 //   followUrl   makeFollowUrl
+//   showUrls    makeShowUrls (the talk's addresses, showLinks)
 // hooks_: notify(str) flashes the overlay notice; isRunning() and
 // setRunning(on) are main.js's view of the transport; copy(str) is the
 // platform clipboard. The slide video's place: slideNow() its sample
@@ -1535,6 +1611,8 @@ export function initBroadcast(bits_, hooks_) {
           // the presenter's camera panel: shown, hidden and sized as theirs
           // is, in memory only (core/camera.js); none sent reads as off
           takeCamWire(msg.cv);
+          // every registered live act (core/acts.js), none sent read as released
+          actsTake(msg);
           // The shared walk runs here only while the broadcaster's own
           // scheduler is dealing (wk, see sendNow). A broadcaster from
           // before the walk sends no wk, and its followers keep showing only
@@ -1627,6 +1705,9 @@ export function initBroadcast(bits_, hooks_) {
   }
 
   onSave(localSave);
+  // A registered live act moving (core/acts.js changed) asks for its send,
+  // as a settings change does.
+  setActSend(queueSend);
   // Live Video's switch and size keep a record of their own and never save
   // the settings, so a change of either asks for its send here.
   onCamChange(queueSend);

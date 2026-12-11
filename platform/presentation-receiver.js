@@ -129,6 +129,13 @@
 //                                                opacity 0..29% over the top
 //                                                half, the flowers' 0..15%
 //                                                over the top quarter)
+//                         any other id   a control whose schema row carries
+//                                        remote: { audio, live }
+//                                        (core/remote-controls.js), a
+//                                        scene's included: v in its own
+//                                        units, a slider clamped to its
+//                                        range and step, a toggle on when
+//                                        truthy. Unmarked ids are dropped.
 //   {k:'duck', on, amt, dn, up}  the duck (gpu/slides.js setDuck, the
 //                       heartbeat's setHeartDuck and the Sun hum's
 //                       setHumDuck, the same multiplier): on, the slides',
@@ -158,8 +165,9 @@
 // whenever any of it changes (polled 4x a second) and as each path opens:
 // i the journey's current step (-1 none), n journeyCount(), p whether the
 // walk plays, sl the faders' controls in the same units as above
-// {vol: vol, rate: slideRate, lp: lpf, hp: hpf, lr: lpfRes, hr: hpfRes, fg: filterGlide, hm: heartMaster, mw: mwtsVolume, tx: textOpacity, gt: screenGate, ch: finaleChoir, dr: finaleDrone, pn: finalePiano, am: finaleAmb, hu: finaleHum, su: finaleSun, wi: finaleWind, so: finaleSunLayer, nv: brushVol, play, on} (play: what is actually happening, the
-// live hold included), vp the slide video's place {t, d, r, f, l} (seconds in,
+// {vol: vol, rate: slideRate, lp: lpf, hp: hpf, lr: lpfRes, hr: hpfRes, fg: filterGlide, hm: heartMaster, mw: mwtsVolume, tx: textOpacity, gt: screenGate, ch: finaleChoir, dr: finaleDrone, pn: finalePiano, am: finaleAmb, hu: finaleHum, su: finaleSun, wi: finaleWind, so: finaleSunLayer, nv: brushVol, play, on, rc} (play: what is actually happening, the
+// live hold included; rc every marked remote control's position by its id,
+// { id: v }, a toggle as 1 or 0, which a FADERS line with no key reads), vp the slide video's place {t, d, r, f, l} (seconds in,
 // its length, the rate it advances at, 0 when held; null with no video of
 // known length; the iPad fills the playing cue with it, running on between
 // reports at r; f is the actual file, l its loop setting), src/q this page's sender id and sequence.
@@ -167,7 +175,8 @@
 // and hands it to an iPad that joins late.
 
 import { S } from '../js/state.js';
-import { byId } from '../core/schema.js';
+import { byId, CONTROLS } from '../core/schema.js';
+import { remoteMark, remoteRows, remotePositions } from '../core/remote-controls.js';
 import { journeyJumpTo, journeyStepBy, journeyCount, journeyPlayIdx, journeyPlaying, journeyPerformanceControl, journeySetLiveAudio } from '../core/journey.js';
 import { idleWake } from '../core/idle.js';
 import { broadcastSeek, broadcastDrawing, broadcastDrawingOn, broadcastPoke, broadcastDuck } from '../core/broadcast.js';
@@ -192,6 +201,10 @@ const CLOUD = 'the-signal-broadcast.robertalexander-music.workers.dev';
 const AUDIO_CTL = new Set(['vol', 'lpf', 'hpf', 'lpfRes', 'hpfRes', 'filterGlide', 'heartMaster', 'mwtsVolume', 'brushVol',
                            'finaleDrone', 'finalePiano', 'finaleChoir', 'finaleAmb', 'finaleHum']);
 const CTL_IDS = new Set(['vol', 'lpf', 'hpf', 'lpfRes', 'hpfRes', 'filterGlide', 'slideRate', 'slidePlay', 'slideRestart', 'slideXfade', 'heartMaster', 'mwtsVolume', 'textOpacity', 'brushVol']);
+// A new fader goes in none of the lists above: its schema row carries
+// remote: { audio, live } (core/remote-controls.js), a scene's rows
+// included, and is accepted, bypassed and reported by that mark. The old
+// faders keep their old path here.
 // the hall's phases (broadcast-worker/src/groups.js PHASES, which the app
 // never imports), the drawing cues' words
 const HALL_PHASES = new Set(['solo', 'master', 'pairs', 'quads', 'halves', 'all']);
@@ -383,8 +396,11 @@ export function initPresentationReceiver(hooks = {}) {
     // brushReplay), the room left in its phase
     else if (m.k === 'replay') { showTape.run(); brushReplay(true); broadcastDrawing(true); }
     else if (m.k === 'ctl') {
+      // a control outside the old lists is taken by its row's own mark
+      // (core/remote-controls.js); an unmarked one is refused below
+      const mark = CTL_IDS.has(m.id) || FINALE[m.id] || m.id === 'screenGate' ? null : remoteMark(byId(m.id));
       // the bypass drops the show's audio words outright (AUDIO_CTL above)
-      if (S.presentBypassAudio === true && AUDIO_CTL.has(m.id)) return;
+      if (S.presentBypassAudio === true && (AUDIO_CTL.has(m.id) || (mark && mark.audio))) return;
       if (m.id === 'screenGate') {
         // not a schema control: live only, never saved (js/state.js)
         const v = +m.v;
@@ -407,7 +423,7 @@ export function initPresentationReceiver(hooks = {}) {
         }
         return;
       }
-      if (!CTL_IDS.has(m.id)) return;
+      if (!CTL_IDS.has(m.id) && !mark) return;
       const c = byId(m.id);
       if (!c) return;
       if (c.kind === 'action') {
@@ -477,6 +493,8 @@ export function initPresentationReceiver(hooks = {}) {
   const SID = Math.random().toString(36).slice(2, 10);
   let q = 0, lastSig = '';
   const get = id => { const c = byId(id); return c && c.get ? c.get(S) : null; };
+  // the marked controls (core/remote-controls.js), reported in sl.rc by id
+  const REMOTE = remoteRows(CONTROLS) || [];
   const playingNow = () => { const st = slidesLiveState(); return st ? st === 1 : !!get('slidePlay'); };
   function statusMsg() {
     const pr = slidesProgress();
@@ -496,7 +514,7 @@ export function initPresentationReceiver(hooks = {}) {
       sl: { rate: speedStopped && slidesLiveState() === 2 ? 0 : get('slideRate'), vol: Math.round(Math.sqrt(Math.max(0, Math.min(1, +S.volume || 0))) * 1000) / 10, lp: get('lpf'), hp: get('hpf'), lr: get('lpfRes'), hr: get('hpfRes'), fg: get('filterGlide'), hm: get('heartMaster'), mw: get('mwtsVolume'), tx: get('textOpacity'),
             gt: Math.round(Math.max(0, Math.min(1, +S.screenGate)) * 1000) / 10,
             ch: finalePos('finaleChoir'), dr: finalePos('finaleDrone'), pn: finalePos('finalePiano'), am: finalePos('finaleAmb'), hu: finalePos('finaleHum'), su: finalePos('finaleSun'), wi: finalePos('finaleWind'), so: finalePos('finaleSunLayer'), nv: get('brushVol'),
-            play: playingNow(), on: !!(S.layers && S.layers.slides) }
+            play: playingNow(), on: !!(S.layers && S.layers.slides), rc: remotePositions(REMOTE, S) }
     };
   }
   function sendStatus(only) {

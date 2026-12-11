@@ -456,6 +456,12 @@ export async function createEngine(platform, opts) {
   }
 
   let scene = null, uiRenderer = null, blur = null, flowers = null, sun = null, slides = null, sunQr = null, stars = null, heartbeat = null, kaleido = null, particles = null, fireworks = null, confetti = null, brush = null, wordCloud = null, wordSmoke = null;
+  // Registered scenes (core/scenes.js, each through its host,
+  // gpu/scene-host.js): every one in sceneLayers, and again by slot. 'under'
+  // draws with the strobing layers, over the confetti and under the brush
+  // and the edge; 'over' draws above the slides and the QR, under the word
+  // and the UI. Arrays walked by index, so a frame allocates nothing.
+  const sceneLayers = [], underScenes = [], overScenes = [];
   let deviceLost = false;
   const lostCbs = [];
 
@@ -483,7 +489,7 @@ export async function createEngine(platform, opts) {
     energySink: null,
     // The energy test's faster sampling (core/energy-test.js).
     energyFast: on => energyProbe.setFast(on),
-    start, render, registerScene, registerFlowers, registerSun, registerSlides, registerSunQr, registerStars, registerHeartbeat, registerKaleido, registerParticles, registerFireworks, registerConfetti, registerBrush, registerWordCloud, registerWordSmoke, registerUI, onDeviceLost,
+    start, render, registerScene, registerFlowers, registerSun, registerSlides, registerSunQr, registerStars, registerHeartbeat, registerKaleido, registerParticles, registerFireworks, registerConfetti, registerBrush, registerWordCloud, registerWordSmoke, registerLayer, registerUI, onDeviceLost,
     onGpuError: fn => { gpuErrorCbs.push(fn); },
     profileBegin, profileEnd
   };
@@ -507,6 +513,7 @@ export async function createEngine(platform, opts) {
     if (brush) brush.resize(pixelWidth, pixelHeight, dpr);
     if (wordCloud) wordCloud.resize(pixelWidth, pixelHeight, dpr);
     if (wordSmoke) wordSmoke.resize(pixelWidth, pixelHeight, dpr);
+    for (let i = 0; i < sceneLayers.length; i++) sceneLayers[i].resize(pixelWidth, pixelHeight, dpr);
     if (uiRenderer && uiRenderer.resize) uiRenderer.resize(pixelWidth, pixelHeight, dpr);
     if (blur && blur.resize) blur.resize(pixelWidth, pixelHeight, dpr);
     captureValid = false; captureStale = true;
@@ -605,6 +612,14 @@ export async function createEngine(platform, opts) {
     wordSmoke = m;
     if (pixelWidth) wordSmoke.resize(pixelWidth, pixelHeight, engine.dpr);
   }
+  // A registered scene's host (gpu/scene-host.js) in its slot, 'under' or
+  // 'over' (see sceneLayers above). The one generic door: a new scene needs no
+  // edit here.
+  function registerLayer(layer, slot) {
+    sceneLayers.push(layer);
+    (slot === 'over' ? overScenes : underScenes).push(layer);
+    if (pixelWidth) layer.resize(pixelWidth, pixelHeight, engine.dpr);
+  }
   function registerUI(ui, bl) {
     uiRenderer = ui; blur = bl;
     captureValid = false; captureStale = true;
@@ -623,7 +638,7 @@ export async function createEngine(platform, opts) {
   function drawScene(pass) {
     if (!scene) return;
     const lifted = gate < 1;
-    if ((flowers || sun || stars || heartbeat || kaleido || particles || fireworks || confetti || brush) && scene.drawBack) {
+    if ((flowers || sun || stars || heartbeat || kaleido || particles || fireworks || confetti || brush || underScenes.length) && scene.drawBack) {
       scene.drawBack(pass);
       if (heartbeat) heartbeat.draw(pass);
       if (flowers) flowers.draw(pass);
@@ -633,6 +648,7 @@ export async function createEngine(platform, opts) {
       if (particles) particles.draw(pass);
       if (fireworks) fireworks.draw(pass);
       if (confetti) confetti.draw(pass);
+      for (let i = 0; i < underScenes.length; i++) underScenes[i].draw(pass);
       if (brush && !lifted) brush.draw(pass);
       scene.drawFront(pass);
     } else if (scene.draw) {
@@ -679,6 +695,7 @@ export async function createEngine(platform, opts) {
     if (brush) brush.update(frameT, frameDt);
     if (wordCloud) wordCloud.update(frameT, frameDt);
     if (wordSmoke) wordSmoke.update(frameT, frameDt);
+    for (let i = 0; i < sceneLayers.length; i++) sceneLayers[i].update(frameT, frameDt, lum);
     const gateWas = gate;
     stepGate();
     if (args.sceneChanged || gate !== gateWas) captureStale = true;
@@ -739,6 +756,7 @@ export async function createEngine(platform, opts) {
     if (scene && scene.encode) scene.encode(encoder);
     if (wordCloud) wordCloud.encode(encoder);
     if (wordSmoke) wordSmoke.encode(encoder);
+    for (let i = 0; i < sceneLayers.length; i++) sceneLayers[i].encode(encoder);
 
     if (direct) {
       directPassDesc.colorAttachments[0].view = swapView;
@@ -746,6 +764,7 @@ export async function createEngine(platform, opts) {
       drawScene(pass);
       if (slides) slides.draw(pass);
       if (sunQr) sunQr.draw(pass);
+      for (let i = 0; i < overScenes.length; i++) overScenes[i].draw(pass);
       if (uiRenderer) {
         if (overlayList && overlayList.count > 0) uiRenderer.draw(pass, overlayList, null);
         if (wordCloud) wordCloud.draw(pass);
@@ -764,6 +783,7 @@ export async function createEngine(platform, opts) {
       drawScene(scenePass);
       if (slides) slides.draw(scenePass);
       if (sunQr) sunQr.draw(scenePass);
+      for (let i = 0; i < overScenes.length; i++) overScenes[i].draw(scenePass);
       if (uiRenderer && overlayList && overlayList.count > 0) uiRenderer.draw(scenePass, overlayList, null);
       if (wordCloud) wordCloud.draw(scenePass);
       if (wordSmoke) wordSmoke.draw(scenePass);
@@ -847,7 +867,14 @@ export async function createEngine(platform, opts) {
   let captureOwed = false;
   function busy() {
     return captureOwed || gate !== gateTarget() || !!(scene && scene.busy && scene.busy()) || !!(brush && brush.busy()) || !!(sun && sun.busy()) || !!(slides && slides.busy()) || !!(sunQr && sunQr.busy()) ||
-      !!(wordCloud && wordCloud.busy && wordCloud.busy()) || !!(wordSmoke && wordSmoke.busy && wordSmoke.busy());
+      !!(wordCloud && wordCloud.busy && wordCloud.busy()) || !!(wordSmoke && wordSmoke.busy && wordSmoke.busy()) || layersBusy();
+  }
+  function layersBusy() {
+    for (let i = 0; i < sceneLayers.length; i++) if (sceneLayers[i].busy()) return true;
+    return false;
+  }
+  function layersDoze(on) {
+    for (let i = 0; i < sceneLayers.length; i++) sceneLayers[i].doze(on);
   }
 
   let rafHandle = 0;
@@ -891,6 +918,7 @@ export async function createEngine(platform, opts) {
       if (sun) sun.doze(true);
       if (slides) slides.doze(true);
       if (heartbeat) heartbeat.doze(true);
+      layersDoze(true);
       cancel();
     };
     engine.wake = () => {
@@ -900,6 +928,7 @@ export async function createEngine(platform, opts) {
       if (sun) sun.doze(false);
       if (slides) slides.doze(false);
       if (heartbeat) heartbeat.doze(false);
+      layersDoze(false);
       if (!rafHandle && !deviceLost && (!pageHidden || keepHidden)) ask();
       return true;
     };
@@ -919,6 +948,7 @@ export async function createEngine(platform, opts) {
       if (sun) sun.doze(pageHidden);
       if (slides) slides.doze(pageHidden);
       if (heartbeat) heartbeat.doze(pageHidden);
+      layersDoze(pageHidden);
       if (pageHidden) cancel();
       else if (!rafHandle && !deviceLost) ask();
     });

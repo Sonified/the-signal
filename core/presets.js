@@ -243,7 +243,10 @@ export const REPLAY_CONTROLS = REPLAY;
 // Live Video (core/schema-camera.js): no recall or cue may switch the
 // presenter's camera or resize it; its followers get both beside the
 // snapshot instead (core/broadcast.js `cv`).
-export function machineControl(c) { return c.section === 'render' || c.section === 'settings' || c.section === 'brush' || c.section === 'camera' || (c.machineOnPhone === true && onPhone()); }
+// A row marked machine is one of a registered scene's machine keys
+// (core/scenes.js sceneControls marks it), whatever its section: the one
+// rule for every scene, so no scene lists itself here.
+export function machineControl(c) { return c.section === 'render' || c.section === 'settings' || c.section === 'brush' || c.section === 'camera' || c.machine === true || (c.machineOnPhone === true && onPhone()); }
 
 // store.applySnapshot writes state and nothing else, which is all a boot
 // needs, but mid-session the audio graph, the edge particles and the rest

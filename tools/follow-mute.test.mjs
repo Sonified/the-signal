@@ -12,7 +12,10 @@ import fs from 'node:fs';
 const noop = () => {};
 const any = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : any, apply: () => any, construct: () => any, set: () => true });
 const ls = new Map();
-globalThis.localStorage ??= { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k), key: () => null, length: 0 };
+// Put in place, not ??=: Node 25 has a localStorage of its own (with no
+// --localstorage-file it has no working getItem), and a ??= loses to it.
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true,
+  value: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k), key: () => null, length: 0 } });
 globalThis.window ??= globalThis; globalThis.addEventListener ??= noop; globalThis.removeEventListener ??= noop; globalThis.dispatchEvent ??= () => true;
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener: noop });
 globalThis.document ??= any; globalThis.requestAnimationFrame ??= noop;

@@ -61,6 +61,26 @@ export function makeFollowUrl(room, target = 'live') {
   return page + '?follow=' + encodeURIComponent(room);
 }
 
+// The four addresses a talk needs (core/broadcast.js showLinks), in its
+// order: the laptop's presentation page, the iPad's controller, the
+// viewers' livestream, the phones' page on meditatewiththesun.com. The
+// first three are on this page's own origin; on a local host they take
+// the file forms the local server serves (it knows no /presentation or
+// /controller). A rehearsal (any livestream room but "livestream") names
+// its rooms. Never a key or a password.
+const MWTS_PAGE = 'https://meditatewiththesun.com/';
+export function makeShowUrls(showRoom, liveRoom, echoRoom) {
+  const o = location.origin, local = LOCAL_RE.test(location.host);
+  const rehearsal = liveRoom !== LIVESTREAM_ROOM;
+  const enc = encodeURIComponent;
+  return [
+    o + (rehearsal ? '/?presentation=' + enc(showRoom) : local ? '/?presentation' : '/presentation'),
+    o + (local ? '/controller.html' : '/controller') + (rehearsal ? '?room=' + enc(showRoom) : ''),
+    o + '/?livestream' + (rehearsal ? '=' + enc(liveRoom) : ''),
+    MWTS_PAGE + '?event=' + enc(echoRoom)
+  ];
+}
+
 // One socket to the relay, reconnecting until close() is called. handlers:
 //   onMessage(text)  each relay message
 //   onBinary(buf)    each binary frame, as an ArrayBuffer (a piece of the

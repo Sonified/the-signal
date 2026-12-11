@@ -107,6 +107,7 @@ import { normalizeAmbLayers, syncAmbLayers } from '../js/ambience.js';
 import { byId } from './schema.js';
 import { AUDIO_CONTROLS } from './schema-audio.js';
 import { REPLAY_CONTROLS, beginTransition, recallPresetForStep, machineControl } from './presets.js';
+import { remoteLiveIds } from './remote-controls.js';
 import { idleTouch } from '../js/idle-ahead.js';
 import { readKey, saveKey, onSave, save, seqStateOf, applySeqState, mixStateOf, SEQ_NUM_RANGE, oldRingSpeed } from './store.js';
 import { onWordAppear, wordSequenceOnce, cancelWordSequenceOnce } from './words.js';
@@ -747,12 +748,17 @@ function lockHolds(i, st) {
 // layer's own switch (lSun, its twin sunOn with it): the Sun's fade is the
 // operator's to ride at the drawing, and a step must never take the sun
 // off the room's screens under the operator's raised fader. A new fader
-// the operator rides on the controller joins this list; its other visual
+// the operator rides on the controller joins this list by its row's
+// remote: { live: true } (below), never by hand; its other visual
 // faders (BREATH, WIND, TXT, SCREEN) and the slide's rate are the steps'
 // to move, as they always were.
 export const LIVE_AUDIO = ['vol', 'lpf', 'hpf', 'lpfRes', 'hpfRes', 'filterGlide', 'heartMaster', 'mwtsVolume',
                            'bedVol', 'toneVol', 'cloudVol', 'pianoVol', 'choirVol', 'ambVol', 'sunHumRate',
                            'sunOpacity', 'sunHumAmp', 'brushVol', 'lSun'];
+// And by rule, every control whose schema row says remote: { live: true }
+// (core/remote-controls.js), a scene's rows included: a new fader the
+// operator rides joins here with no edit to this list.
+for (const id of remoteLiveIds(R)) if (LIVE_AUDIO.indexOf(id) < 0) LIVE_AUDIO.push(id);
 const liveAt = new Uint8Array(R.length);
 for (const id of LIVE_AUDIO) for (const t of withTwins(id)) { const j = idxOf.get(t); if (j !== undefined) liveAt[j] = 1; }
 // Whether step i leaves the live audio live; turned on for the step the walk

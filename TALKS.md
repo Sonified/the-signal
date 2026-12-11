@@ -124,7 +124,7 @@ When the broadcast ends, viewers keep the last scene, with the duck released and
 
 While anyone watches, the broadcast stays connected, however long a slide lasts. With nobody watching it rests after ten quiet minutes, and wakes on the next change.
 
-A rehearsal stays out of the real room. `?presentation=rehearsal` broadcasts to `livestream-rehearsal`, and its viewers open `?livestream=livestream-rehearsal`.
+A rehearsal stays out of the real room. `?presentation=rehearsal` broadcasts to `livestream-rehearsal`, and its viewers open `?livestream=livestream-rehearsal`. Its meditatewiththesun.com twin goes to `live-rehearsal` (phones open `meditatewiththesun.com/?event=live-rehearsal`), never to `live`. A rehearsal page never reopens the real `livestream` session a show left on in that browser, and the real presentation page never reopens a rehearsal's.
 
 Switching the session off in the drawer ends the stream for every viewer until the next load. The row's Link chip copies a `?follow=livestream` link, which shows the full screen with its controls: send the `?livestream` link instead.
 

@@ -125,7 +125,13 @@ test('the frame\'s uniforms carry the morph and the particles\' brightness where
   // the struct's first vec4 is view, and the particle's light reads view.w
   assert.match(BRUSH_WGSL, /struct BU \{\s*view: vec4f,/);
   assert.match(BRUSH_WGSL, /out\.light = c4\.y \* bu\.view\.w;/);
-  assert.match(BRUSH_WGSL, /return shape \* in\.keep \+ light;/);
+  // the shader only lays them together: the shape times its share, plus the
+  // light. Since v1.50 each stamp's own brightness (the replay's fades,
+  // instance c4.z, 1 for every other stroke) multiplies the whole of it,
+  // shape and light alike, and the plain shape at m 0 too
+  assert.match(BRUSH_WGSL, /out\.gain\s*=\s*c4\.z;/);
+  assert.match(BRUSH_WGSL, /if\s*\(m\s*<=\s*0\.0\)\s*\{\s*return shape\s*\*\s*in\.gain;\s*\}/);
+  assert.match(BRUSH_WGSL, /return\s*\(shape\s*\*\s*in\.keep\s*\+\s*light\)\s*\*\s*in\.gain;/);
   assert.match(BRUSH_WGSL, /in\.tint \* \(g \* in\.light\)/);
   S.brushMorph = 0; S.brushParticleBright = 1;
 });

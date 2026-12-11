@@ -4,12 +4,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { S } from '../js/state.js';
-import { radialFade, radialFadeIn, RADIAL_FADE_OUT_K } from '../core/fade.js';
-import { motionStep } from '../core/motion.js';
-import { scaledStrobeDepth } from '../js/strobe-scale.js';
-import { kaleidoscopeSet } from '../assets/kaleidoscope/sets.mjs';
-import { createFeedback, feedbackRes, feedbackKeep, FEEDBACK_FORMAT } from '../gpu/feedback.js';
-import { roomPhase, roomPhaseState } from '../core/room-clock.js';
 import { instrumentKaleido, liveSettings, seededRandom, orderFlips } from './kaleido-continuity-harness.mjs';
 
 globalThis.GPUShaderStage = { VERTEX: 1, FRAGMENT: 2 };
@@ -22,17 +16,39 @@ const device = {
   createTexture: () => ({ createView: () => ({}), destroy() {} }),
   queue: { writeBuffer() {} }
 };
-const source = await readFile(new URL('../gpu/kaleido.js', import.meta.url), 'utf8');
+const KALEIDO_URL = new URL('../gpu/kaleido.js', import.meta.url);
+const source = await readFile(KALEIDO_URL, 'utf8');
+// The harness strips gpu/kaleido.js's imports and runs its body as a
+// function, so every name it imports is handed in here. Read from the
+// source's own import lines, never a list kept by hand: a hand list went
+// stale when the atlas layouts moved to gpu/atlas-bake.js (LAYOUT_HI), and
+// the suite stopped running at all. The shader text goes in as it is; the
+// fake device below never compiles it.
+const bindings = new Map();
+for (const m of source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)';$/gm)) {
+  const mod = await import(new URL(m[2], KALEIDO_URL).href);
+  for (const raw of m[1].split(',')) {
+    const [name, as] = raw.trim().split(/\s+as\s+/);
+    if (!name) continue;
+    assert.ok(name in mod, 'gpu/kaleido.js imports ' + name + ' from ' + m[2] + ', which has no such export');
+    bindings.set(as || name, mod[name]);
+  }
+}
+assert.equal(bindings.get('S'), S, 'the layer reads the same S the test sets');
+assert.equal((source.match(/^import\b/gm) || []).length,
+  (source.match(/^import\s*\{[^}]*\}\s*from\s*'[^']+';$/gm) || []).length, 'every import of gpu/kaleido.js is read');
 const nativeRandom = Math.random;
 function run(reference) {
   Object.assign(S, liveSettings);
   Math.random = seededRandom();
-  const { createKaleido } = new Function('S', 'scaledStrobeDepth', 'KALEIDO_WGSL', 'MIP_WGSL',
-    'radialFade', 'radialFadeIn', 'RADIAL_FADE_OUT_K', 'motionStep', 'kaleidoscopeSet',
-    'createFeedback', 'feedbackRes', 'feedbackKeep', 'FEEDBACK_FORMAT', 'roomPhase', 'roomPhaseState',
-    instrumentKaleido(source, reference))(S, scaledStrobeDepth, '', '', radialFade,
-      radialFadeIn, RADIAL_FADE_OUT_K, motionStep, kaleidoscopeSet,
-      createFeedback, feedbackRes, feedbackKeep, FEEDBACK_FORMAT, roomPhase, roomPhaseState);
+  const body = instrumentKaleido(source, reference);
+  // the instrumentation's anchors must still be in the source, or the
+  // harness would quietly test something other than the live renderer
+  assert.match(body, /identity\[i\] = \+\+serial/, 'the birth stamp hook');
+  assert.match(body, /test: \{/, 'the test handle');
+  assert.match(body, /\n\s*dgSlot\[n\] = i;/, 'the drawn-slot record');
+  if (reference) assert.match(body, /b = depth\[i\];[\s\S]*depth\[order\[m\]\] > b/, 'the reference radius sort');
+  const { createKaleido } = new Function(...bindings.keys(), body)(...bindings.values());
   const layer = createKaleido(device, 'rgba8unorm', null);
   layer.test.init(); layer.resize(S.W * 2, S.H * 2, 2);
   let previous = [], flips = 0, allFlips = 0, births = 0, retires = 0;
