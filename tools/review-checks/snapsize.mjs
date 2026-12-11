@@ -1,0 +1,26 @@
+import path from 'node:path'; import { pathToFileURL } from 'node:url';
+const noop = () => {};
+const any = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : any, apply: () => any, construct: () => any, set: () => true });
+const ls = new Map();
+try { Object.defineProperty(globalThis, 'localStorage', { value: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k) }, configurable: true, writable: true }); } catch (e) {}
+globalThis.window ??= globalThis; globalThis.addEventListener ??= noop; globalThis.removeEventListener ??= noop; globalThis.dispatchEvent ??= () => true;
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener: noop });
+globalThis.document ??= any; globalThis.requestAnimationFrame ??= noop;
+globalThis.location ??= { search: '', hostname: 'localhost', href: 'http://localhost/' };
+for (const k of ['AudioContext', 'Worker', 'BroadcastChannel', 'ResizeObserver', 'Image', 'Audio', 'OffscreenCanvas', 'MessageChannel', 'AudioWorkletNode', 'GainNode', 'OscillatorNode', 'MediaStream', 'IntersectionObserver', 'MutationObserver', 'PointerEvent', 'KeyboardEvent', 'CustomEvent', 'FontFace', 'screen', 'visualViewport']) globalThis[k] ??= any;
+const ri = globalThis.setInterval; globalThis.setInterval = (f, ms) => { const t = ri(f, ms); t?.unref?.(); return t; };
+const rt = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => { const t = rt(f, ms); t?.unref?.(); return t; };
+const root = process.argv[2]; const imp = s => import(pathToFileURL(path.join(root, s)).href);
+const schema = await imp('core/schema.js');
+const store = await imp('core/store.js');
+const presets = await imp('core/presets.js');
+store.initStore({ get: k => ls.get(k) ?? null, set: (k, v) => ls.set(k, v) });
+store.load();
+const w = store.wireSettings();
+const s = JSON.stringify({ t: 'state', run: true, snap: w });
+const top = Object.keys(w).length, extra = Object.keys(w.v1extra || {}).length;
+console.log('schema controls:', schema.CONTROLS.length, '| replayed controls:', presets.REPLAY_CONTROLS.length, '| machine controls:', schema.CONTROLS.filter(presets.machineControl).length);
+console.log('state message bytes (defaults):', s.length, '| snapshot top-level keys:', top, '| v1extra keys:', extra);
+const kinds = {}; for (const c of schema.CONTROLS) kinds[c.kind] = (kinds[c.kind] || 0) + 1; console.log('by kind:', JSON.stringify(kinds));
+const sec = {}; for (const c of schema.CONTROLS) sec[c.section] = (sec[c.section] || 0) + 1; console.log('by section:', JSON.stringify(sec));
+process.exit(0);
