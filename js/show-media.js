@@ -1,12 +1,23 @@
 // The show's media fetched ahead and kept on this machine's disk across
 // reloads (js/media-cache.js), as soon as a screen is in Presentation mode,
-// one file at a time, in this order:
-//   1. the slide videos (core/schema-slides.js SLIDE_FILES, ~420 MB), in
-//      running order;
-//   2. the Sun at HD+, the top of Auto's ladder (~290 MB, HEVC where this
-//      browser plays it, x264 otherwise; gpu/sun.js names it, registerSunFile);
-//   3. the guided meditation's audio (~15 MB): every ambience recording, the
-//      choir, the four drones, the heartbeat and the rotational hum's data.
+// one file at a time. What is fetched:
+//   the slide videos (core/schema-slides.js SLIDE_FILES, ~744 MB);
+//   the Sun at HD+, the top of Auto's ladder (~290 MB, HEVC where this
+//     browser plays it, x264 otherwise; gpu/sun.js names it, registerSunFile);
+//   the guided meditation's audio (~15 MB): every ambience recording, the
+//     choir, the four drones, the heartbeat and the rotational hum's data;
+//   each scene's files for the cues that use it (core/scenes.js assets: the
+//     World's globe and a place's close-up levels), into the browser's
+//     HTTP cache rather than Cache Storage (core/fetch-ahead.js says why).
+// THE ORDER is the open Journey's (core/media-plan.js): a file goes at the
+// first cue that needs it, earliest first, small before large within a
+// cue, and the files no cue uses last. It is asked again before each file,
+// so a Journey opened or changed mid-run reorders what is still to come.
+// With no Journey open it is the old order: the slides in running order
+// (core/slide-order.js), then the Sun, then the audio.
+// The engine (the disk, the checks, the downloads, a status feed of every
+// file: showMediaStatus) is core/fetch-ahead.js; this module gives it the
+// app's lists and plays from what it keeps.
 // A slide and the Sun play from a blob URL of their copy (showMediaSrc);
 // the audio loaders read theirs through mediaFetch. A file not here yet
 // streams as it always has. A blob URL takes the #t= media fragment like any
@@ -46,6 +57,11 @@
 // unchanged, changed, its download every quarter of its bytes, its check,
 // saved, and a total at the end.
 //
+// The Sun's and the audio's entries (with what each needs) are left in
+// localStorage (OTHERS_KEY) once listed, so the downloads playground
+// (playground/downloads.html), which cannot load the app's audio modules,
+// shows the same list on this browser.
+//
 // A FOLLOWER (a phone in by the QR's ?follow= link) downloads none of the
 // above. It streams the slide on screen as always, and gets the NEXT one
 // ready: the broadcaster names it in its state (core/broadcast.js, ns, from
@@ -55,31 +71,37 @@
 // lands; a bigger one streams. A newer name aborts a download still under
 // way. The phone keeps the last few it fetched (FOLLOW_KEEP), never the
 // one on screen given up.
-import { SLIDE_DIR, SLIDE_FILES } from '../core/schema-slides.js';
+//
+// It gets the next cue's SCENE files ready the same way: the broadcaster
+// names, per scene, what the next cue that differs needs (na in its state,
+// core/media-plan.js sceneNeedsAhead: the World, the place the next flight
+// goes to), and showMediaSceneNext fetches those files at this phone's
+// sizes into the browser's cache, once its Sun is up, up to SCENE_CAP.
+import { SLIDE_DIR, SLIDE_FILES, slideLabel } from '../core/schema-slides.js';
 import { SLIDE_ORDER } from '../core/slide-order.js';
 import { TURN, inTurn } from './load-order.js';
 import { mediaCache, mediaFetch, absUrl } from './media-cache.js';
 import { S } from './state.js';
+import { createFetchAhead, SHOW_FIRST, OTHERS_KEY } from '../core/fetch-ahead.js';
+import { mediaPlan, cueLabels, sceneFiles } from '../core/media-plan.js';
+import { activeScenes, sceneById } from '../core/scenes.js';
+import { MANIFEST_URL } from '../core/talk-files.js';
 
 // Fetched before anything else, outside the turns (see above).
-const FIRST = ['audio/heartbeat.m4a'];
+const FIRST = SHOW_FIRST;
 const urls = new Map();   // absolute URL -> blob URL of the copy this page plays
 let sunFile = null;       // { url, name } from gpu/sun.js
 let started = false, diskDone = false;
 
-// The slides in the talk's running order: core/slide-order.js, which
-// tools/deck.mjs writes from the deck (the cues that are on, then the ones
-// off), so the first video of the talk is the first one looked for on disk
-// and the first one downloaded. A slide the deck does not name comes after
-// those, in SLIDE_FILES' own order.
-const ORDER_RANK = new Map(SLIDE_ORDER.map((f, i) => [f, i]));
-const slidesInOrder = () => SLIDE_FILES
-  .map((f, i) => ({ f, k: ORDER_RANK.has(f[0]) ? ORDER_RANK.get(f[0]) : SLIDE_ORDER.length + i }))
-  .sort((a, b) => a.k - b.k).map(x => x.f);
-
 const log = (...a) => console.log('[show-media]', ...a);
 const mb = n => (n / 1048576).toFixed(1) + ' MB';
 const secs = t0 => ((performance.now() - t0) / 1000).toFixed(1) + ' s';
+
+// A blob URL now plays the file. The old one is never revoked: a slide or
+// the Sun on screen may still be reading from it.
+function use(url, blob) { urls.set(url, URL.createObjectURL(blob)); }
+
+const engine = createFetchAhead({ log, warn: m => console.warn(m), keep: use, playable: url => urls.has(url) });
 
 // The blob URL to play url from, or null while it is not here.
 export function showMediaSrc(url) { return urls.get(absUrl(url)) || null; }
@@ -88,6 +110,76 @@ export function showMediaSrc(url) { return urls.get(absUrl(url)) || null; }
 export function showMediaPending() { return started && !diskDone; }
 // gpu/sun.js, at its creation: the remote URL of the Sun file to keep.
 export function registerSunFile(url, name) { sunFile = { url: absUrl(url), name }; }
+// The status feed (core/fetch-ahead.js): fn(status) on every change, for a
+// view of what is ready (platform/media-status-panel.js). Returns the way
+// to stop listening.
+export function showMediaStatus(fn) { return engine.subscribe(fn); }
+// Each cue's label, in the open Journey's order, for the same view.
+export function showMediaCues() { const steps = journeySteps(); return cueLabels(steps, { slideLabel }); }
+
+// ---------- the plan's inputs ----------
+let journey = null;       // core/journey.js, once imported (on this page already)
+let audioList = null;     // the audio's plan entries, once listed
+let sizes = null;         // slide file -> bytes, from the media manifest
+
+// A phone, for the sizes a scene asks for: as the World measures it.
+const isPhone = () => {
+  const ua = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '';
+  if (/iPhone|iPad|iPod|Android/i.test(ua)) return true;
+  const sc = typeof screen !== 'undefined' ? screen : null;
+  return !!(sc && Math.min(sc.width, sc.height) > 0 && Math.min(sc.width, sc.height) < 600);
+};
+function journeySteps() {
+  if (!journey) return [];
+  try {
+    const n = journey.journeyCount(), out = [];
+    for (let i = 0; i < n; i++) out.push(journey.journeyStepAt(i));
+    return out;
+  } catch (e) { return []; }
+}
+// The whole plan, as it stands now (core/media-plan.js).
+function plan() {
+  const steps = journeySteps();
+  const slides = SLIDE_FILES.map(f => ({ file: f[0], label: f[1], url: absUrl(SLIDE_DIR + encodeURIComponent(f[0])),
+    bytes: sizes && sizes.has(f[0]) ? sizes.get(f[0]) : undefined }));
+  const others = FIRST.map(u => ({ url: absUrl(u), kind: 'audio', name: u, need: 'heartbeat', first: true }));
+  if (sunFile) others.push({ url: sunFile.url, kind: 'sun', name: sunFile.name, need: 'sun', type: 'video/mp4', byName: true });
+  if (audioList) for (const a of audioList) others.push(a);
+  return mediaPlan({ steps, labels: cueLabels(steps, { slideLabel }), slides, slideOrder: SLIDE_ORDER, others,
+    scenes: activeScenes(), env: { phone: isPhone(), S } });
+}
+
+// The audio, from their modules, imported only here, on the page in
+// Presentation mode (js/ambience.js reaches for document as it loads).
+async function listAudio() {
+  try {
+    const [amb, choir, piano] = await Promise.all([import('./ambience.js'), import('./choir.js'), import('./piano.js')]);
+    const ext = piano.canOpus ? '.opus' : '.mp3';
+    const list = amb.AMBIENCE_SOURCES.map(s => [s.path + ext, 'music']).concat(choir.choirFiles().map(u => [u, 'music']));
+    try {
+      const meta = await (await mediaFetch('audio/music/manifest.json')).json();
+      for (const v of meta.versions) list.push([`audio/music/${v.file}.opus`, 'music']);
+    } catch (e) { log('the drone list could not be read (' + (e && e.message ? e.message : e) + '); the drones are left to the music fetch'); }
+    list.push(['audio/heartbeat.m4a', 'heartbeat'], ['audio/solar_wind_speed_hourly.u16', 'hum']);
+    audioList = list.map(([u, need]) => ({ url: absUrl(u), kind: 'audio', name: u, need, type: '' }));
+  } catch (e) {
+    log('the meditation audio list could not be made (' + (e && e.message ? e.message : e) + '); the audio streams as before');
+  }
+  // for the playground, on this browser (see above)
+  try {
+    const keep = (sunFile ? [{ url: sunFile.url, kind: 'sun', name: sunFile.name, need: 'sun', type: 'video/mp4', byName: true }] : []).concat(audioList || []);
+    localStorage.setItem(OTHERS_KEY, JSON.stringify({ at: Date.now(), others: keep }));
+  } catch (e) { /* the playground lists less, that is all */ }
+}
+// The slides' sizes, for the order within a cue and the status's totals.
+async function readSizes() {
+  try {
+    const m = await (await fetch(MANIFEST_URL)).json();
+    const map = new Map();
+    for (const v of m.videos) if (v && typeof v.file === 'string' && Number.isFinite(v.bytes)) map.set(v.file, v.bytes);
+    sizes = map;
+  } catch (e) { /* sizes learnt as each file comes */ }
+}
 
 // ---------- a follower's next slide (see A FOLLOWER above) ----------
 const FOLLOW_CAP = 40 * 1048576;
@@ -108,6 +200,7 @@ export function showMediaFollowerGo() {
   if (followerGo) return;
   followerGo = true;
   if (nextWant) fetchNext();
+  if (sceneWant) fetchSceneNext();
 }
 async function fetchNext() {
   const file = nextWant, url = absUrl(SLIDE_DIR + encodeURIComponent(file));
@@ -126,7 +219,7 @@ async function fetchNext() {
       return;
     }
     log(`next slide: ${file}: downloading ${mb(size)}`);
-    const blob = await download(r, 'next slide: ' + file, 'video/mp4');
+    const blob = await engine.download(r, 'next slide: ' + file, 'video/mp4');
     if (blob.size !== size) throw new Error('got ' + blob.size + ' bytes of ' + size);
     use(url, blob);
     kept.push(file);
@@ -148,110 +241,66 @@ async function fetchNext() {
   if (followerGo && nextWant !== file) fetchNext();
 }
 
-// A blob URL now plays the file. The old one is never revoked: a slide or
-// the Sun on screen may still be reading from it.
-function use(url, blob) { urls.set(url, URL.createObjectURL(blob)); }
+// ---------- a follower's next scene files (see A FOLLOWER above) ----------
+// At most this many bytes per hint, and no one file over FOLLOW_CAP.
+const SCENE_CAP = 24 * 1048576;
+const SCENE_IDS_MAX = 8;
+let sceneWant = '', sceneNa = null, sceneCtl = null;
+const warmed = new Set();   // scene files this phone has fetched whole
 
-const shaOf = etag => {
-  const m = /^(?:W\/)?"sha256-([0-9a-f]{64})"$/.exec(etag || '');
-  return m ? m[1] : null;
-};
-async function sha256Hex(blob) {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
-  let s = '';
-  for (let i = 0; i < d.length; i++) s += (d[i] < 16 ? '0' : '') + d[i].toString(16);
-  return s;
-}
-
-// The body of a 200, read with a print every quarter of its bytes.
-async function download(r, tag, type) {
-  const total = +r.headers.get('Content-Length') || 0;
-  if (!r.body || !total) return r.blob();
-  const reader = r.body.getReader(), chunks = [];
-  let got = 0, quarter = 1;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    while (quarter < 4 && got >= total * quarter / 4) {
-      log(`${tag}: ${quarter * 25}% (${mb(got)} of ${mb(total)})`);
-      quarter++;
-    }
+// The broadcaster's next scene needs ({ [sceneId]: need }), or nothing.
+export function showMediaSceneNext(na) {
+  if (!na || typeof na !== 'object' || Array.isArray(na)) return;
+  let key = '', k = 0;
+  for (const id in na) {
+    if (++k > SCENE_IDS_MAX) break;
+    const v = na[id];
+    if (typeof v === 'string' && v.length <= 64) key += id + '=' + v + ';';
   }
-  return new Blob(chunks, { type });
+  if (!key || key === sceneWant) return;
+  sceneWant = key; sceneNa = na;
+  if (followerGo) fetchSceneNext();
 }
-
-// The show's files, in order. kind: 'slide' and 'sun' play from blob URLs,
-// 'audio' through mediaFetch. byName: a new version is a new name (the Sun).
-// The audio lists come from their modules, imported only here, on the page
-// in Presentation mode (js/ambience.js reaches for document as it loads).
-async function showItems() {
-  const items = slidesInOrder().map(f => ({ url: absUrl(SLIDE_DIR + encodeURIComponent(f[0])), name: f[0], kind: 'slide', type: 'video/mp4' }));
-  if (sunFile) items.push({ url: sunFile.url, name: sunFile.name, kind: 'sun', type: 'video/mp4', byName: true });
+async function fetchSceneNext() {
+  const want = sceneWant, na = sceneNa;
+  if (sceneCtl) sceneCtl.abort();
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  sceneCtl = ctl;
+  const env = { phone: isPhone(), S };
+  const files = [];
+  let k = 0;
+  for (const id in na) {
+    if (++k > SCENE_IDS_MAX) break;
+    const sc = sceneById(id), need = na[id];
+    if (!sc || !sc.assets || typeof need !== 'string' || need.length > 64) continue;
+    for (const f of sceneFiles(sc, need, env)) files.push(f);
+  }
+  const t0 = performance.now(), missing = new Set();
+  let bytes = 0, got = 0;
   try {
-    const [amb, choir, piano] = await Promise.all([import('./ambience.js'), import('./choir.js'), import('./piano.js')]);
-    const ext = piano.canOpus ? '.opus' : '.mp3';
-    const audio = amb.AMBIENCE_SOURCES.map(s => s.path + ext).concat(choir.choirFiles());
-    try {
-      const meta = await (await mediaFetch('audio/music/manifest.json')).json();
-      for (const v of meta.versions) audio.push(`audio/music/${v.file}.opus`);
-    } catch (e) { log('the drone list could not be read (' + (e && e.message ? e.message : e) + '); the drones are left to the music fetch'); }
-    audio.push('audio/heartbeat.m4a', 'audio/solar_wind_speed_hourly.u16');
-    for (const u of audio) items.push({ url: absUrl(u), name: u, kind: 'audio', type: '' });
-  } catch (e) {
-    log('the meditation audio list could not be made (' + (e && e.message ? e.message : e) + '); the audio streams as before');
-  }
-  return items;
-}
-
-// One file: asked about again if it is on disk (by-name ones are not),
-// downloaded if new or changed, checked, and saved. Returns the bytes
-// downloaded.
-async function syncOne(cache, it, tag, onDisk) {
-  if (onDisk && it.byName) { log(`${tag}: on disk`); return 0; }
-  const savedTag = onDisk ? onDisk.headers.get('ETag') : null;
-  const t0 = performance.now();
-  let r;
-  try {
-    // no-store: the HTTP cache would answer before the server could
-    r = await fetch(it.url, { cache: 'no-store', headers: savedTag ? { 'If-None-Match': savedTag } : {} });
-  } catch (e) {
-    if (onDisk) { log(`${tag}: no network, using the copy on disk`); return 0; }
-    throw e;
-  }
-  if (r.status === 304) { if (it.kind !== 'audio') log(`${tag}: unchanged on the server`); return 0; }
-  if (!r.ok) {
-    if (onDisk) { log(`${tag}: server said ${r.status}, using the copy on disk`); return 0; }
-    throw new Error('HTTP ' + r.status);
-  }
-  log(onDisk ? `${tag}: CHANGED on the server, downloading the new one` : `${tag}: downloading`);
-  const blob = await download(r, tag, it.type || r.headers.get('Content-Type') || '');
-  const etag = r.headers.get('ETag'), sha = shaOf(etag);
-  const want = +r.headers.get('Content-Length') || 0;
-  if (sha) {
-    const got = await sha256Hex(blob);
-    if (got !== sha) throw new Error('hash mismatch: expected ' + sha.slice(0, 12) + '…, got ' + got.slice(0, 12) + '…; not kept');
-    log(`${tag}: hash checks (sha256 ${sha.slice(0, 12)}…)`);
-  } else if (want && blob.size !== want) {
-    throw new Error('got ' + blob.size + ' bytes of ' + want + '; not kept');
-  }
-  if (it.kind !== 'audio') use(it.url, blob);
-  let where = 'in memory only (the server sends no tag)';
-  if (cache && (etag || it.byName)) {
-    try {
-      const headers = { 'Content-Length': String(blob.size) };
-      if (blob.type) headers['Content-Type'] = blob.type;
-      if (etag) headers.ETag = etag;
-      await cache.put(it.url, new Response(blob, { headers }));
-      where = 'saved to disk';
-    } catch (e) {
-      where = 'in memory only (saving to disk failed: ' + (e && e.message ? e.message : e) + ')';
+    for (const f of files) {
+      if (sceneWant !== want) return;
+      if (warmed.has(f.url)) continue;
+      if (f.after && missing.has(f.after)) { missing.add(f.url); continue; }
+      const r = await fetch(f.url, ctl ? { signal: ctl.signal } : {});
+      if (r.status === 404) { missing.add(f.url); continue; }
+      if (!r.ok) continue;
+      const size = +r.headers.get('Content-Length') || 0;
+      if (size > FOLLOW_CAP || bytes + size > SCENE_CAP) {
+        if (ctl) ctl.abort();
+        log(`next scene: ${f.url.split('/').slice(-3).join('/')} would pass ${mb(SCENE_CAP)}; the rest loads when its cue lands`);
+        return;
+      }
+      await r.arrayBuffer();
+      bytes += size; got++;
+      warmed.add(f.url);
     }
+    if (got) log(`next scene: ${got} files ready (${mb(bytes)} in ${secs(t0)})`);
+  } catch (e) {
+    if (!(e && e.name === 'AbortError')) console.warn('[show-media] next scene: ' + (e && e.message ? e.message : e) + '; its files load when its cue lands');
+  } finally {
+    if (sceneCtl === ctl) sceneCtl = null;
   }
-  if (it.kind === 'audio' && where !== 'saved to disk') where = 'not kept (the loader fetches it as before)';
-  log(`${tag}: done, ${mb(blob.size)} in ${secs(t0)}, ${where}`);
-  return blob.size;
 }
 
 async function run() {
@@ -261,64 +310,28 @@ async function run() {
   else if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().then(ok => log('persistent storage ' + (ok ? 'granted' : 'not granted (the browser may evict under disk pressure)')), () => {});
   }
+  // the open Journey's steps (the module is on this page already)
+  try { journey = await import('../core/journey.js'); } catch (e) { journey = null; }
 
   // The disk, at once: every slide and the Sun already here play from it.
-  const playable = slidesInOrder().map(f => absUrl(SLIDE_DIR + encodeURIComponent(f[0])));
-  if (sunFile) playable.push(sunFile.url);
-  const onDisk = new Map();
-  if (cache) {
-    for (const url of playable) {
-      try {
-        const hit = await cache.match(url);
-        if (hit) { onDisk.set(url, hit); use(url, await hit.clone().blob()); }
-      } catch (e) { /* unreadable: fetched afresh below */ }
-    }
-  }
+  engine.setPhase('disk');
+  const videos = plan().filter(it => it.kind === 'slide' || it.kind === 'sun');
+  const onDisk = await engine.look(cache, videos);
   diskDone = true;
-  log(`${onDisk.size} of ${playable.length} videos on disk and ready` + (sunFile && onDisk.has(sunFile.url) ? ' (the Sun among them)' : ''));
+  log(`${onDisk.size} of ${videos.length} videos on disk and ready` + (sunFile && onDisk.has(sunFile.url) ? ' (the Sun among them)' : ''));
 
   // The first files, at once, ahead of every turn.
-  const first = new Set(FIRST.map(absUrl));
-  for (const u of FIRST) {
-    const url = absUrl(u), tag = 'first: ' + u;
-    let hit = null;
-    if (cache) { try { hit = (await cache.match(url)) || null; } catch (e) { /* fetched afresh */ } }
-    try {
-      const got = await syncOne(cache, { url, name: u, kind: 'audio', type: '' }, tag, hit);
-      if (!got) log(`${tag}: ${hit ? 'on disk' : 'not kept'}`);
-    } catch (e) { console.warn('[show-media] ' + tag + ' failed (' + (e && e.message ? e.message : e) + '); it streams as before'); }
-  }
+  const firstItems = FIRST.map(u => ({ url: absUrl(u), name: u, kind: 'audio', type: '' }));
+  const first = new Set(firstItems.map(it => it.url));
+  engine.setPhase('first');
+  await engine.first(cache, firstItems);
 
   // Then the network, in its turn.
+  engine.setPhase('waiting for the music');
   await inTurn(TURN.slides, async () => {
-    const items = (await showItems()).filter(it => !first.has(it.url));
-    const n = items.length;
-    if (cache) {
-      for (const it of items) {
-        if (it.kind !== 'audio' || onDisk.has(it.url)) continue;
-        try { const hit = await cache.match(it.url); if (hit) onDisk.set(it.url, hit); } catch (e) { /* fetched afresh */ }
-      }
-      const want = new Set(items.map(it => it.url).concat([...first]));
-      try {
-        for (const req of await cache.keys()) {
-          if (want.has(req.url)) continue;
-          await cache.delete(req);
-          log('cleared from disk (no longer in the show): ' + req.url);
-        }
-      } catch (e) { /* tidying only */ }
-    }
-    log(`checking ${n} files with the server: ${SLIDE_FILES.length} slides, ${sunFile ? 'the Sun, ' : ''}${n - SLIDE_FILES.length - (sunFile ? 1 : 0)} audio`);
-    let bytes = 0, ready = 0;
-    for (let i = 0; i < n; i++) {
-      const it = items[i], tag = `${i + 1}/${n} ${it.name}`;
-      try { bytes += await syncOne(cache, it, tag, onDisk.get(it.url) || null); }
-      catch (e) {
-        console.warn('[show-media] ' + tag + ' failed (' + (e && e.message ? e.message : e) + ')' +
-          (onDisk.has(it.url) ? '; using the copy on disk' : '; it streams as before'));
-      }
-      if (it.kind === 'audio' ? (cache && await cache.match(it.url)) : urls.has(it.url)) ready++;
-    }
-    log(`all done: ${ready} of ${n} on this machine, ${mb(bytes)} downloaded, ${secs(t0)}`);
+    await listAudio();
+    await readSizes();
+    await engine.network(cache, plan, onDisk, first, t0, { tidy: true });
   });
 }
 

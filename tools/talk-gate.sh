@@ -24,7 +24,7 @@ LOGS="$(mktemp -d "${TMPDIR:-/tmp}/talk-gate.XXXXXX")"
 # node flags a suite needs
 flags_for() {
   case "$1" in
-    journey-remote-snapshot.test.mjs|slide-pause-seek.test.mjs|slide-speed.test.mjs) echo "--experimental-vm-modules" ;;
+    journey-remote-snapshot.test.mjs|slide-pause-seek.test.mjs|slide-speed.test.mjs|show-media-order.test.mjs) echo "--experimental-vm-modules" ;;
     *) echo "" ;;
   esac
 }

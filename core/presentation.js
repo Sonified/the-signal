@@ -26,10 +26,11 @@
 
 import { readKey, saveKey } from './store.js';
 import { idleWake } from './idle.js';
+// the Journey and the media manifest, named once for the app and the
+// downloads playground
+import { JOURNEY_URL, MANIFEST_URL } from './talk-files.js';
 
 const MARKER = 'signal.presentationJourney.';
-const JOURNEY_URL = 'documents/tsc-2026-journey.json';
-const MANIFEST_URL = 'documents/tsc-2026-media-manifest.json';
 export const JOURNEY_TITLE = 'TSC 2026';
 
 // The login's two questions (see above), from main.js. Without a hook (a
