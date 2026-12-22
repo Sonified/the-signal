@@ -216,7 +216,22 @@ test('on Heart: one island, two cross edges, and every late gesture moved whole'
   assert.deepEqual(ports.map(x => [x.kind, x.stage]), [[KINDS.egress, 1], [KINDS.ingress, 0]]);
   assert.equal(recs.filter(x => x.op === 'connect' && x.stage === 1 && x.target === ports[0].node).length, 2,
     'two cross edges into it: the dry bus and the room\'s return');
-  assert.ok(!recs.some(x => x.op === 'connect_param'), 'nothing feeds a param');
+  // One thing feeds a param, and it never leaves the island: the level's
+  // Vary with strobe (js/strobe-am.js strobeAm, on the bus since the
+  // Ambience level took a variance). The island's own strobe-signal node
+  // plays into the stage's depth gain, and that gain swings the stage's.
+  const kindOf = new Map(creates.map(x => [x.node, x.kind]));
+  const stageOf = new Map(creates.map(x => [x.node, x.stage]));
+  const feeds = recs.filter(x => x.op === 'connect_param');
+  assert.equal(feeds.length, 1, 'one param feed: the strobe stage\'s swing');
+  const [swing] = feeds;
+  assert.deepEqual([swing.stage, stageOf.get(swing.node), stageOf.get(swing.target)], [1, 1, 1], 'wholly in the island');
+  assert.deepEqual([kindOf.get(swing.node), kindOf.get(swing.target), swing.param], [KINDS.gain, KINDS.gain, 0],
+    'the depth gain into the stage\'s gain');
+  const signals = creates.filter(x => x.kind === KINDS.strobe_signal);
+  assert.deepEqual(signals.map(x => x.stage), [1], 'one strobe-signal node, the island\'s own');
+  assert.ok(recs.some(x => x.op === 'connect' && x.node === signals[0].node && x.target === swing.node),
+    'and it plays into the depth gain');
 
   // The voice: its start and its fade in move by the same Δ, and the gain
   // is born at 0 where it is made.
