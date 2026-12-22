@@ -1,0 +1,191 @@
+{
+  "date_utc": "2026-12-15T00:00:00Z",
+  "jdTDB": 2461389.500800741,
+  "frame": "heliocentric (CENTER=@sun), J2000 ecliptic, AU",
+  "horizons_endpoint": "https://ssd.jpl.nasa.gov/api/horizons.api",
+  "query_template": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='199'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+  "queries": [
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='199'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='299'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='3'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='399'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='499'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='599'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='699'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='799'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='899'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'",
+    "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND='301'&OBJ_DATA='NO'&MAKE_EPHEM='YES'&EPHEM_TYPE='VECTORS'&CENTER='@sun'&REF_PLANE='ECLIPTIC'&REF_SYSTEM='ICRF'&VEC_TABLE='1'&OUT_UNITS='AU-D'&CSV_FORMAT='YES'&TLIST_TYPE='JD'&TIME_TYPE='TDB'&TLIST='2461389.500801'"
+  ],
+  "rows": [
+    {
+      "id": "mercury",
+      "target": "Mercury (199)",
+      "ours_au": [
+        -0.284296,
+        -0.354753,
+        -0.002918
+      ],
+      "horizons_au": [
+        -0.284288,
+        -0.35476,
+        -0.002919
+      ],
+      "error_au": 0.000011,
+      "error_km": 1681,
+      "error_vs_distance_pct": 0.0025
+    },
+    {
+      "id": "venus",
+      "target": "Venus (299)",
+      "ours_au": [
+        -0.290643,
+        0.656772,
+        0.025795
+      ],
+      "horizons_au": [
+        -0.290627,
+        0.656796,
+        0.025795
+      ],
+      "error_au": 0.000028,
+      "error_km": 4228,
+      "error_vs_distance_pct": 0.0039
+    },
+    {
+      "id": "earth",
+      "target": "Earth-Moon barycentre (3): what the JPL elements describe",
+      "ours_au": [
+        0.126176,
+        0.976197,
+        -0.00006
+      ],
+      "horizons_au": [
+        0.126174,
+        0.976212,
+        -0.000062
+      ],
+      "error_au": 0.000015,
+      "error_km": 2275,
+      "error_vs_distance_pct": 0.0015
+    },
+    {
+      "id": "earth_399",
+      "target": "Earth centre (399)",
+      "ours_au": [
+        0.126176,
+        0.976197,
+        -0.00006
+      ],
+      "horizons_au": [
+        0.126147,
+        0.97623,
+        -0.000062
+      ],
+      "error_au": 0.000044,
+      "error_km": 6524,
+      "error_vs_distance_pct": 0.0044
+    },
+    {
+      "id": "mars",
+      "target": "Mars (499)",
+      "ours_au": [
+        -0.83779,
+        1.403189,
+        0.04995
+      ],
+      "horizons_au": [
+        -0.837873,
+        1.403208,
+        0.04995
+      ],
+      "error_au": 0.000085,
+      "error_km": 12667,
+      "error_vs_distance_pct": 0.0052
+    },
+    {
+      "id": "jupiter",
+      "target": "Jupiter (599)",
+      "ours_au": [
+        -3.903631,
+        3.626175,
+        0.072273
+      ],
+      "horizons_au": [
+        -3.903547,
+        3.629408,
+        0.07226
+      ],
+      "error_au": 0.003233,
+      "error_km": 483721,
+      "error_vs_distance_pct": 0.0607
+    },
+    {
+      "id": "saturn",
+      "target": "Saturn (699)",
+      "ours_au": [
+        9.146245,
+        2.186664,
+        -0.401993
+      ],
+      "horizons_au": [
+        9.148369,
+        2.174735,
+        -0.402037
+      ],
+      "error_au": 0.012116,
+      "error_km": 1812532,
+      "error_vs_distance_pct": 0.1287
+    },
+    {
+      "id": "uranus",
+      "target": "Uranus (799)",
+      "ours_au": [
+        8.66292,
+        17.383546,
+        -0.04777
+      ],
+      "horizons_au": [
+        8.665101,
+        17.388136,
+        -0.047774
+      ],
+      "error_au": 0.005082,
+      "error_km": 760276,
+      "error_vs_distance_pct": 0.0262
+    },
+    {
+      "id": "neptune",
+      "target": "Neptune (899)",
+      "ours_au": [
+        29.823826,
+        1.611993,
+        -0.720478
+      ],
+      "horizons_au": [
+        29.823808,
+        1.616479,
+        -0.720574
+      ],
+      "error_au": 0.004487,
+      "error_km": 671224,
+      "error_vs_distance_pct": 0.015
+    },
+    {
+      "id": "moon",
+      "target": "Moon (301), heliocentric",
+      "ours_au": [
+        0.125111,
+        0.978526,
+        0.00015
+      ],
+      "horizons_au": [
+        0.128399,
+        0.974785,
+        -0.000039
+      ],
+      "error_au": 0.004984,
+      "error_km": 745643,
+      "error_vs_distance_pct": 0.5069
+    }
+  ]
+}

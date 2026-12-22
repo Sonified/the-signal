@@ -1,0 +1,10 @@
+{
+  "kilauea": {
+    "name": "Halema'uma'u Crater, Kilauea summit, Hawaii",
+    "latitude": 19.406643,
+    "longitude": -155.283542,
+    "source": "USGS The National Map Gazetteer (GNIS), feature 'Halemaʻumaʻu Crater'",
+    "query": "https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer/5/query?geometry=-155.30,19.39,-155.26,19.43&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&returnGeometry=true&f=json",
+    "volcanoApiCheck": "https://volcanoes.usgs.gov/vsc/api/volcanoApi/geojson lists Kilauea (vnum 332010) summit at 19.421 N, 155.287 W, the caldera centre about 1.6 km north-west of the crater"
+  }
+}

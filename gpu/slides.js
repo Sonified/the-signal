@@ -116,7 +116,7 @@ const HALF_PI = Math.PI / 2;
 const SLIDES_WGSL = `
 struct SL {
   rect: vec4f,  // the picture's left, top, width, height in target pixels
-  look: vec4f,  // alpha (the crossfade), unused x3
+  look: vec4f,  // alpha (the crossfade), no bars (1: the World scene's growing screen), unused x2
 };
 @group(0) @binding(0) var<uniform> u: SL;
 @group(0) @binding(1) var tex: texture_external;
@@ -133,7 +133,7 @@ fn fsSlide(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let uv = (p.xy - u.rect.xy) / u.rect.zw;
   let c = textureSampleBaseClampToEdge(tex, samp, clamp(uv, vec2f(0.0), vec2f(1.0))).rgb;
   let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
-  return vec4f(select(vec3f(0.0), c, inside), u.look.x);
+  return vec4f(select(vec3f(0.0), c, inside), select(u.look.x, select(0.0, u.look.x, inside), u.look.y > 0.5));
 }
 
 @fragment
@@ -647,6 +647,26 @@ export function createSlides(device, format) {
     if (dozing) for (const s of slots) pause(s);
   }
 
+  // The World scene's video screen (scenes/world/screen.js): while that
+  // scene and its "Video from place" switch are both on, the picture grows
+  // out of the place the flight landed on, from a small frame at the
+  // place's point (worldAnchorK 0) to its own letterbox (1), fading in over
+  // the first quarter of that, with the bars round it left clear so the
+  // globe shows. It reads the anchor only while it is fresh (written this
+  // frame or the last), so with that scene off, set aside or not on the
+  // page, nothing here runs and every slide draws exactly as before.
+  function worldAnchor(u, w, h) {
+    const g = S.worldAnchorK, age = nowMs - S.worldAnchorT;
+    if (!(g >= 0 && g < 1) || !(age >= 0 && age < 250)) return;
+    const ax = S.worldAnchorX, ay = S.worldAnchorY, aw = S.worldAnchorW;
+    if (!Number.isFinite(ax) || !Number.isFinite(ay) || !(aw > 0)) return;
+    const sc = aw / w + (1 - aw / w) * g;
+    const cx = ax + (pixelW * 0.5 - ax) * g, cy = ay + (pixelH * 0.5 - ay) * g;
+    u[0] = cx - w * sc * 0.5; u[1] = cy - h * sc * 0.5; u[2] = w * sc; u[3] = h * sc;
+    u[4] *= g >= 0.25 ? 1 : g * 4;
+    u[5] = 1;
+  }
+
   // One picture into pics[nPics], at alpha a, in its own letterbox.
   function addPic(s, a) {
     if (a <= 0.001 || !hasPicture(s)) return;
@@ -668,6 +688,8 @@ export function createSlides(device, format) {
     const w = vw * k, h = vh * k, u = pk.uni;
     u[0] = (pixelW - w) * 0.5; u[1] = (pixelH - h) * 0.5; u[2] = w; u[3] = h;
     u[4] = a > 1 ? 1 : a;
+    u[5] = 0;
+    if (S.worldOn === true && S.worldScreen === true) worldAnchor(u, w, h);
     device.queue.writeBuffer(pk.buf, 0, u);
     pk.entries[1].resource = ext;
     pk.bind = device.createBindGroup(pk.desc);

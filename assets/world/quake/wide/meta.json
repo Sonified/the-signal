@@ -1,0 +1,16 @@
+{
+  "id": "quake",
+  "level": "wide",
+  "bbox": [
+    130.913891,
+    29.30379,
+    153.832109,
+    47.29021
+  ],
+  "elevMin": -9793,
+  "elevMax": 3248,
+  "imageDate": "2004-08",
+  "source": "color: NASA Blue Marble: Next Generation with shaded relief and bathymetry (MODIS, cloud-free composite, 500 m native; layer BlueMarble_ShadedRelief_Bathymetry) via NASA GIBS WMS, resampled to 977 m/px. height: NOAA NCEI ETOPO 2022 15 arc-second global relief (land and sea floor, about 460 m), regridded to plate carree at 1953 m/px.",
+  "licence": "color: NASA data: no copyright, free to use with credit (NASA Earthdata data use policy). height: US Government work (NOAA NCEI): no use restrictions stated, credit requested.",
+  "credit": "NASA Earth Observatory, Blue Marble: Next Generation (Reto Stockli); imagery via NASA GIBS (ESDIS). NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. NOAA NCEI. DOI:10.25921/fd45-gt74."
+}

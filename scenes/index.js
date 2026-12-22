@@ -14,8 +14,8 @@ import '../platform/scene-address.js';
 // ?scenes=example loads it.
 import './_example/def.js';
 
-// import './cockpit/def.js';   // the cockpit HUD
-// import './people/def.js';    // particle people
-// import './toss/def.js';      // ball toss into the Sun
-// import './worries/def.js';   // typed worries and the flame
-// import './world/def.js';     // Earth and the solar system
+import './cockpit/def.js';      // the cockpit HUD
+import './people/def.js';       // particle people
+import './toss/def.js';         // ball toss into the Sun
+import './worries/def.js';      // typed worries and the flame
+import './world/def.js';        // Earth and the solar system

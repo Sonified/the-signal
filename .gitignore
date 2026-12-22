@@ -40,3 +40,12 @@ tools/ios-timeline.out.json
 
 # Local diagnostic captures (this Mac's audio system logs): never published
 /logs/
+
+# Raw downloads of tools/world-data (untrusted, re-fetchable)
+tools/world-data/cache/
+
+# Raw downloads of tools/solar-data (untrusted, re-fetchable)
+tools/solar-data/cache/
+
+# Hand-over notes between sessions for the next talk: working state, never published
+documents/schoolbus/

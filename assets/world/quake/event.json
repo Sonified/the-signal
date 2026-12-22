@@ -1,0 +1,17 @@
+{
+  "usgsEventId": "official20110311054624120_30",
+  "query": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=official20110311054624120_30&format=geojson",
+  "title": "M 9.1 - 2011 Great Tohoku Earthquake, Japan",
+  "place": "2011 Great Tohoku Earthquake, Japan",
+  "magnitude": 9.1,
+  "magType": "mww",
+  "latitude": 38.297,
+  "longitude": 142.373,
+  "depthKm": 29,
+  "timeUtc": "2011-03-11T05:46:24.120Z",
+  "timeMs": 1299822384120,
+  "eventPage": "https://earthquake.usgs.gov/earthquakes/eventpage/official20110311054624120_30",
+  "source": "USGS Earthquake Hazards Program, ComCat catalog (FDSN event web service)",
+  "licence": "US Government work, public domain",
+  "credit": "U.S. Geological Survey"
+}

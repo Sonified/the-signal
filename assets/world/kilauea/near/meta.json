@@ -1,0 +1,16 @@
+{
+  "id": "kilauea",
+  "level": "near",
+  "bbox": [
+    -156.246389,
+    18.825577,
+    -154.623611,
+    20.354423
+  ],
+  "elevMin": -5610,
+  "elevMax": 4196,
+  "imageDate": "2000 (Landsat annual composite, circa 1999-2000; before the 2018 summit collapse and eruptions)",
+  "source": "color: NASA Landsat WELD annual true-colour composite (cloud-free, 30 m native, time 2000-12-01) via NASA GIBS WMS, resampled to 42 m/px; open sea farther than about 6 km from land is NASA Blue Marble (500 m). height: USGS 3DEP bare-earth DEM from The National Map over land (1 m lidar of the project HI_Hawaii_Island_Lidar_NOAA_2017 where it exists, 10 m elsewhere; a 2017 survey, so Halema'uma'u appears as it was before the 2018 collapse, floor near 1,025 m), averaged to 83.0 m/px, joined at the shore to NOAA NCEI ETOPO 2022 (about 460 m) for the sea floor.",
+  "licence": "color: NASA data: no copyright, free to use with credit (NASA Earthdata data use policy). height: USGS 3DEP: US Government work, public domain; NOAA NCEI ETOPO 2022: US Government work, no use restrictions stated.",
+  "credit": "Landsat WELD composite and NASA Earth Observatory Blue Marble: Next Generation, via NASA GIBS (ESDIS); Landsat is a NASA/USGS mission. 3DEP data courtesy of the U.S. Geological Survey; NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. NOAA NCEI. DOI:10.25921/fd45-gt74."
+}

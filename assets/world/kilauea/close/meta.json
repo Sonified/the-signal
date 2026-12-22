@@ -1,0 +1,16 @@
+{
+  "id": "kilauea",
+  "level": "close",
+  "bbox": [
+    -155.426566,
+    19.271745,
+    -155.140518,
+    19.541541
+  ],
+  "elevMin": -24,
+  "elevMax": 2706,
+  "imageDate": "2025-12-11 to 2026-12-11 (median of 40 cloud-masked Sentinel-2 scenes; after 2018)",
+  "source": "color: Sentinel-2 L2A true colour (10 m native), per-pixel median of 40 cloud-masked scenes from the Earth Search STAC catalog on AWS Open Data, 7.3 m/px grid (true detail is the 10 m of the satellite); 0% of the box (no clear look) is NASA Blue Marble (500 m). height: USGS 3DEP bare-earth DEM from The National Map over land (1 m lidar of the project HI_Hawaii_Island_Lidar_NOAA_2017 where it exists, 10 m elsewhere; a 2017 survey, so Halema'uma'u appears as it was before the 2018 collapse, floor near 1,025 m), averaged to 14.6 m/px, joined at the shore to NOAA NCEI ETOPO 2022 (about 460 m) for the sea floor.",
+  "licence": "color: Copernicus Sentinel data: free, full and open (EU Regulation 1159/2013); NASA data: no copyright, credit requested. height: USGS 3DEP: US Government work, public domain; NOAA NCEI ETOPO 2022: US Government work, no use restrictions stated.",
+  "credit": "Contains modified Copernicus Sentinel data 2025-2026 (ESA); gaps: NASA Earth Observatory Blue Marble via NASA GIBS. 3DEP data courtesy of the U.S. Geological Survey; NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. NOAA NCEI. DOI:10.25921/fd45-gt74."
+}

@@ -46,6 +46,15 @@
 // on S under a key that is not in `state`; a move that saves nothing asks
 // for its send with ctx.acted().
 //
+// A scene's files (`assets: { need(st), files(need, env) }`) are what the
+// show fetches ahead for it (core/media-plan.js, js/show-media.js). need
+// reads a step's controls (a Journey step's overrides, or S) and gives a
+// short string naming what that step needs (the World: the place it flies
+// to), or undefined; files(need, env) gives the files for it, as
+// [{ url, why, bytes?, after? }], where env is { phone, S } (S for this
+// machine's own sizes). The scene's own loading never depends on it: a file
+// fetched ahead only waits in the browser's cache for the scene to ask.
+//
 // A definition marked `hidden: true` is left out entirely, rows, state and
 // all, unless the page's address names it (?scenes=example, or ?scenes=all),
 // which platform/scene-address.js reads once and hands to enableScenes. So
@@ -112,6 +121,12 @@ export function defineScene(def) {
   const act = def.act;
   if (act !== undefined && (!act || typeof act !== 'object' || typeof act.of !== 'function' || typeof act.take !== 'function'
       || (act.release !== undefined && typeof act.release !== 'function'))) return refuse(id, 'act must be { of(S), take(S, x), release(S) }');
+  // The files a step needs, for the show's fetch ahead (core/media-plan.js):
+  // need(st) a short string from a step's controls (or undefined), and
+  // files(need, env) the files that need asks for on this machine.
+  const assets = def.assets;
+  if (assets !== undefined && (!assets || typeof assets !== 'object' || typeof assets.need !== 'function'
+      || typeof assets.files !== 'function')) return refuse(id, 'assets must be { need(st), files(need, env) }');
   const shared = [], mine = [];
   for (const k in state) (machine.indexOf(k) >= 0 ? mine : shared).push(k);
   const scene = Object.freeze({
@@ -119,7 +134,7 @@ export function defineScene(def) {
     slot, onKey, hidden: def.hidden === true, pageThread: def.pageThread === true,
     state: Object.freeze(state), ranges: Object.freeze(ranges),
     machine: Object.freeze(machine), sharedKeys: Object.freeze(shared), machineKeys: Object.freeze(mine),
-    controls: def.controls || null, room: def.room || null, act: act || null, load: def.load
+    controls: def.controls || null, room: def.room || null, act: act || null, assets: assets || null, load: def.load
   });
   SCENES.push(scene);
   return scene;
