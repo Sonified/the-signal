@@ -30,9 +30,10 @@ globalThis.Worker = class {
   postMessage() {}
   terminate() {}
 };
-// The recordings: every fetch answers with a few bytes, which the stand-in
-// decoder below ignores.
-globalThis.fetch = async () => ({ arrayBuffer: async () => new ArrayBuffer(8) });
+// The recordings: every fetch answers 200 with a few bytes, which the
+// stand-in decoder below ignores. (The loader refuses an answer that is not
+// ok, js/load-order.js fetchBuffer.)
+globalThis.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) });
 
 // clouds.js's route.js, with the clouds' context and master taken from
 // globalThis.__cloudsOnHeart once a test sets it, and everything else the

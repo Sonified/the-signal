@@ -109,6 +109,9 @@ test('the heartbeat waits for Heart, plays through it, and its light reads the h
   release();
   await settle();
   assert.equal(hb.heartSync(true, 1, 1), false, 'built now, the track still decoding');
+  // The track is asked of the disk first (js/media-cache.js mediaFetch, a
+  // Presentation screen's kept copy), so the network is asked a moment on.
+  await settle();
   assert.equal(fetched, 1);
   await settle(); await settle();
   // Decoded: the source starts at the present (0 on a fresh offline context).

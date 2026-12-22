@@ -161,8 +161,15 @@ test('flag off: the music family builds natively and ends at volGain', async () 
   music({ pianoOn: true, musicRevType: 'algo' });
   const from = native.made.length;
   const piano = await import('../../js/piano.js?native');
+  // The room is the master's, built with the audio graph (js/room.js), not
+  // the piano's own, so a new Reverb type is applied as its control applies
+  // it (core/schema-audio.js musicRevType).
+  piano.applyRevType();
   assert.ok(await piano.pianoOn(), 'the piano starts');
   piano.pianoGesture();
+  // The algorithmic room waits for its module (js/audio.js fdnReady) and
+  // plays on convolution until it is in, so its node is made a moment on.
+  await nextTask();
   const made = native.made.slice(from);
   assert.ok(made.length > 10 && made.every(n => n.context === native), 'every node is native');
   const intoMaster = made.filter(n => n.wires.some(w => w.to === volGain));
