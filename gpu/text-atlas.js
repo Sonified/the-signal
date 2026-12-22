@@ -29,8 +29,10 @@
 // runs where the rasteriser actually put the outline.
 
 import { FONT, W } from '../ui/theme.js';
-import { S } from '../js/state.js';
-import { SMART_BREAKS } from '../js/affirmations.js';
+// The phrase policy's two settings from the app (Text > Line width, and the
+// smart breaks of js/affirmations.js) come in through createText's third
+// argument, so this file reaches nothing of the old app and a page without
+// the app (playground/harness.js) can have the very same text.
 
 const ATLAS_SIZE = 2048;
 // px the glyphs are rasterised at. 64 rather than 48 gives the centre word
@@ -127,7 +129,11 @@ function edt1d(f, n, d, v, z) {
   }
 }
 
-export function createText(device, platform) {
+// phraseIn (optional): { lineWidth() -> S.textLineWidth, pieces(str) -> the
+// phrase's smart-break pieces or a falsy value }. main.js hands the app's.
+export function createText(device, platform, phraseIn) {
+  const lineWidthOf = phraseIn && typeof phraseIn.lineWidth === 'function' ? phraseIn.lineWidth : () => undefined;
+  const piecesOf = phraseIn && typeof phraseIn.pieces === 'function' ? phraseIn.pieces : () => null;
   // ---- the atlas texture, created once, bound once ----
   const atlasTexture = device.createTexture({
     size: [ATLAS_SIZE, ATLAS_SIZE, 1],
@@ -712,12 +718,12 @@ export function createText(device, platform) {
     // pixels. Memoized on its inputs; the same object comes back until a
     // word, size or view width changes.
     phrase(str, size, weight, letterSpacing, availW) {
-      const lw = Math.max(0.2, Math.min(1, S.textLineWidth ?? 0.92));
-      // Smart breaks (js/affirmations.js): a marked phrase is laid out piece
+      const lw = Math.max(0.2, Math.min(1, lineWidthOf() ?? 0.92));
+      // Smart breaks (js/affirmations.js, through phraseIn): a marked phrase is laid out piece
       // by piece, each piece starting its own line, so every line is one
       // whole idea. A piece still too wide wraps inside itself, never
       // across a break.
-      const pieces = (S.textSmartBreaks !== false && SMART_BREAKS.get(str)) || null;
+      const pieces = piecesOf(str) || null;
       const key = str + '|' + size + '|' + weight + '|' + letterSpacing + '|' + Math.round(availW) + '|' + lw + '|' + (pieces ? 1 : 0);
       if (phraseCache.key === key) return phraseCache.out;
       const wi = weightIndex(weight);

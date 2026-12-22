@@ -138,6 +138,9 @@ export function createWorkerPlatform(init, post) {
     // the page appends its half of the energy profile (platform/energy-page.js)
     copyEnergy: text => request({ k: 'clip', text, energy: true }),
     armClipboard: on => post({ k: 'armCopy', on: !!on }),
+    // A new tab: the page opens it (platform/web.js armOpen, openTab).
+    openTab: url => post({ k: 'openTab', url }),
+    armOpen: url => post({ k: 'armOpen', url: url || null }),
     // Download or load a settings file: the page does it (platform/settings-file.js).
     settingsFile: kind => post({ k: 'settingsFile', kind }),
     // A JSON file saved: the page does it (the bridge's 'download').

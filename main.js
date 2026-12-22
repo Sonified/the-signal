@@ -67,6 +67,7 @@ import { createWordCloud } from './gpu/word-cloud.js';
 import { createWordSmoke } from './gpu/word-smoke.js';
 import { createSceneHost } from './gpu/scene-host.js';
 import { activeScenes, scenesNeedPage } from './core/scenes.js';
+import { SMART_BREAKS } from './js/affirmations.js';
 import { createText } from './gpu/text-atlas.js';
 import { createUIRenderer } from './gpu/ui-renderer.js';
 import { createBlur } from './gpu/blur.js';
@@ -87,7 +88,7 @@ import { idleTouch } from './js/idle-ahead.js';
 import { replayLive, syncPresetsFromStorage, applyActivePresetState, transitionRemaining } from './core/presets.js';
 import { seedFactoryPresets } from './platform/factory-presets.js';
 import { initBroadcast, broadcastPoke, followMayStart, broadcastAsking, broadcastAnswer, holdFollowJoin, followHeld, followStill, followJoin, followSlideLand, broadcastGoLive, livestreamRoomFor, broadcastAvailable, broadcastSetKey } from './core/broadcast.js';
-import { openBroadcastSocket, makeFollowUrl, makeShowUrls, broadcastUrlIntent, relayHost, followIntent } from './platform/broadcast-socket.js';
+import { openBroadcastSocket, makeFollowUrl, makeShowUrls, makePageUrl, broadcastUrlIntent, relayHost, followIntent } from './platform/broadcast-socket.js';
 import { openBrushHall } from './platform/brush-hall.js';
 import { busTake, busPeer, busSetSend, busSetStrokes } from './core/room-bus.js';
 import { brushField, brushPressing, brushExtra, brushExtraHas, setBrushHall, brushHallState, brushHallGroup, brushHallHand, brushTake, brushMember, setBrushBell, setBrushStarted, brushReplayHold } from './core/brush.js';
@@ -351,7 +352,11 @@ async function boot() {
 
   const { device, format } = engine;
   if (perf.on) perfAttachGpu(engine.gpu);
-  const text = createText(device, platform);
+  // the phrase policy's two settings (gpu/text-atlas.js reads no app state itself)
+  const text = createText(device, platform, {
+    lineWidth: () => S.textLineWidth,
+    pieces: str => S.textSmartBreaks !== false && SMART_BREAKS.get(str)
+  });
   console.log('[boot] text atlas created +' + Math.round(performance.now()) + 'ms');
   // Dark-frame chores (core/chores.js): the after-submit work that can stall
   // or allocate waits for a slot where a stall would only lengthen a dark
@@ -717,7 +722,7 @@ async function boot() {
       if (drawOnly) setBrushStarted();
     }
     initBroadcast(
-      { intent: bIntent, open: openBroadcastSocket, followUrl: makeFollowUrl, showUrls: makeShowUrls,
+      { intent: bIntent, open: openBroadcastSocket, followUrl: makeFollowUrl, showUrls: makeShowUrls, pageUrl: makePageUrl,
         // the live sound's recorder and player (core/live-audio.js)
         media: { record: recordLiveAudio, canRecord: canRecordLiveAudio, player: livePlayer } },
       {
@@ -727,6 +732,8 @@ async function boot() {
         isRunning: () => S.running,
         setRunning: on => { if (on !== !!S.running) flipRun(); },
         copy: txt => platform.clipboardWrite(txt),
+        // a talk's address in a new tab (the drawer's Links)
+        open: url => platform.openTab(url),
         // the strobe clock's timebase: the same clock the frame loop's t is on
         now: platform.now,
         // the brush's room, the broadcast's own (see brushJoinRoom above)
@@ -880,7 +887,7 @@ async function boot() {
   // as it always did, and its return is the ordinary wake from an absence.
   const IDLE_QUIET_MS = 2000, IDLE_MIN_FRAMES = 2;
   let resting = false, lastInputT = -Infinity, framesAwake = 0;
-  let copyArmed = false;
+  let copyArmed = false, openArmed = null;
   // ?idlediag=1: when the rest began, the frames encoded by then, and the
   // Heart reading at the last heartbeat.
   let restSince = 0, restFrames = 0, beatHeads = 0, beatTimer = 0;
@@ -1276,6 +1283,7 @@ async function boot() {
     } else {
       // UI, top layer first so it wins the pointer
       ui.copyHeld = false;
+      ui.openHeld = null;
       ui.begin(uiEvents, t, dt * 1000, width, height, topList);
 
       const chromeA = ui.spring('chrome.alpha', chromeAwake ? 1 : 0, MOTION.fade);
@@ -1382,6 +1390,12 @@ async function boot() {
     // can start the write iOS allows only in the gesture (platform/web.js).
     const copyHeld = !idle && ui.copyHeld === true;
     if (copyHeld !== copyArmed) { copyArmed = copyHeld; platform.armClipboard(copyHeld); }
+    // A link row held (the drawer's Links) arms the page with its address, so
+    // the lift itself opens the tab, inside the gesture a popup blocker asks
+    // for (platform/web.js armOpen); the row's click a frame later finds it
+    // opened.
+    const openHeld = idle ? null : (ui.openHeld || null);
+    if (openHeld !== openArmed) { openArmed = openHeld; platform.armOpen(openHeld); }
     // a journey's record waits to be written while a control is held, and
     // is written as it is let go (core/journey.js)
     journeyHoldWrites(ui.activeId !== -1);

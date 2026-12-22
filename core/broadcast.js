@@ -70,7 +70,10 @@ import { replayHolding, presetTransitionCount, lastTransitionSec, machineControl
 import { idleTouch, setFollowerTab } from '../js/idle-ahead.js';
 import { setPerfGlideHooks, perfGlideWriting, perfEachGlide, perfFollowGlide, perfFollowDrop } from './perform.js';
 import { setJourneyGlideHooks, journeyGlideWriting, journeyEachGlide, journeyPlayIdx, journeyCount, journeyStepAt } from './journey.js';
-import { showMediaNext } from '../js/show-media.js';
+import { showMediaNext, showMediaSceneNext } from '../js/show-media.js';
+// the next cue's scene files, named for followers (na, nextScenes below)
+import { activeScenes } from './scenes.js';
+import { sceneNeedsAhead } from './media-plan.js';
 import { CONTROLS, byId } from './schema.js';
 import { setStrobeClockOffset, setStrobeSyncTarget, clearStrobeSync } from './strobe.js';
 import { sunBreath, breathBeacon, setBreathClockOffset, setBreathSyncTarget, clearBreathSync } from './breath.js';
@@ -264,37 +267,68 @@ function syncEcho() {
 }
 
 // ---------- the talk's addresses ----------
-// The four addresses a talk needs on the day, listed under Presentation mode
-// in the drawer (ui/screens/drawer.js showLinkRows): the laptop's page, the
-// iPad's controller, the viewers' livestream and the phones' twin on
-// meditatewiththesun.com. Only once this browser holds the show's login
-// (core/presentation.js presentUnlocked), and never on a viewer's page: null
-// otherwise, so the drawer draws nothing and takes no space. Each is made
-// from the rooms this page really uses (its show room, the livestream room
-// that streams to, the echo room above), so a rehearsal lists its own; the
-// platform builds them on the page's own origin (bits.showUrls, platform/
-// broadcast-socket.js makeShowUrls). No key or password ever rides them.
-// Not settings: never saved, never in a preset, a step or a state message.
-// Built once per show room, so the drawer's every-frame read allocates
-// nothing.
-const SHOW_LINK_LABELS = ['Laptop', 'iPad', 'Viewers', 'Phones'];
+// The four addresses a talk needs on the day, listed in the drawer's Links
+// section (ui/screens/drawer.js drawLinks): the laptop's page, the iPad's
+// controller, the viewers' livestream (the follower page) and the phones'
+// twin on meditatewiththesun.com. Only once this browser holds the show's
+// login (core/presentation.js presentUnlocked), and never on a viewer's
+// page: null otherwise, so the drawer draws no Links section and takes no
+// space. Each is made from the rooms this page really uses (its show room,
+// the livestream room that streams to, the echo room above), so a rehearsal
+// lists its own; the platform builds them on the page's own origin
+// (bits.showUrls, platform/broadcast-socket.js makeShowUrls). No key or
+// password ever rides them. Not settings: never saved, never in a preset, a
+// step or a state message. Built once per show room, so the drawer's
+// every-frame read allocates nothing.
+const SHOW_LINK_LABELS = ['Laptop', 'Controller', 'Follower page', 'Phones'];
 let showLinkList = null, showLinkRoom = null;
 export function showLinks() {
   if (!available || followSock || followerPage() || !bits || !bits.showUrls || !presentUnlocked()) return null;
   const room = presentationRoomName();
   if (showLinkList && showLinkRoom === room) return showLinkList;
   const urls = bits.showUrls(room, livestreamRoomFor(room), echoRoom());
-  showLinkList = SHOW_LINK_LABELS.map((label, i) => ({ label, url: urls[i], text: String(urls[i]).replace(/^https?:\/\//, '') }));
+  showLinkList = SHOW_LINK_LABELS.map((label, i) => linkEntry(label, urls[i]));
   showLinkRoom = room;
   return showLinkList;
 }
 
-// Copies address i and says so, as a session's Link chip does.
-export function showLinkCopy(i) {
-  const l = showLinks();
+// The sandbox pages (playground/), folded under Sandbox at the head of the
+// Links section: a name and its path on this page's own origin (bits.pageUrl,
+// platform/broadcast-socket.js makePageUrl). Shown exactly when showLinks
+// is; built once.
+const SANDBOX_PAGES = [
+  ['World', '/playground/world.html'],
+  ['People', '/playground/people.html'],
+  ['Toss', '/playground/toss.html'],
+  ['Worries', '/playground/worries.html'],
+  ['Downloads', '/playground/downloads.html']
+];
+let sandboxList = null;
+export function sandboxLinks() {
+  if (!showLinks() || !bits.pageUrl) return null;
+  if (!sandboxList) sandboxList = SANDBOX_PAGES.map(([label, path]) => linkEntry(label, bits.pageUrl(path)));
+  return sandboxList;
+}
+
+function linkEntry(label, url) {
+  return { label, url, text: String(url).replace(/^https?:\/\//, '') };
+}
+
+// A click on a row opens its address in a new tab (hooks.open: the page
+// opens it on the press's own lift, platform/web.js armOpen); one on its
+// Link chip copies it and says so, as a session's Link chip does.
+export function showLinkCopy(i) { copyLink(showLinks(), i); }
+export function showLinkOpen(i) { openLink(showLinks(), i); }
+export function sandboxLinkCopy(i) { copyLink(sandboxLinks(), i); }
+export function sandboxLinkOpen(i) { openLink(sandboxLinks(), i); }
+function copyLink(l, i) {
   if (!l || !l[i]) return;
   hooks.copy(l[i].url);
   hooks.notify('Link copied: ' + l[i].text);
+}
+function openLink(l, i) {
+  if (!l || !l[i] || !hooks.open) return;
+  hooks.open(l[i].url);
 }
 
 // A state message carries its own timing: `at`, the shared-clock moment it
@@ -440,6 +474,8 @@ function stateBody(glide) {
     t: 'state', run: !!hooks.isRunning(), snap: wireSettings(),
     at: isNaN(clockOff) ? undefined : hooks.now() + clockOff, glide,
     wk: sentRepeating ? 1 : 0, tw: fillGlides(), ns: nextSlide(), sp: sentSp || undefined,
+    // the next cue's scene needs, absent when no scene has one ahead
+    na: nextScenes(),
     // Live Video's switch and size, beside the snapshot (core/camera.js)
     cv: camWire(),
     // the show remote's duck and screen gate, which no snapshot carries
@@ -488,6 +524,20 @@ function nextSlide() {
     if (typeof f === 'string' && f !== 'none' && f !== cur) return f;
   }
   return undefined;
+}
+
+// What the next cues need of each scene's files (na in the state message,
+// core/media-plan.js sceneNeedsAhead): per scene that declares assets, the
+// need of the first step after the journey's current one whose need differs
+// from the one on now (the World: the place the next flight goes to), so a
+// follower can fetch those files early (js/show-media.js
+// showMediaSceneNext). undefined, and so no field at all, outside a journey
+// or when no scene has anything ahead: the message is then byte for byte
+// what it was before scenes declared files.
+function nextScenes() {
+  const i = journeyPlayIdx();
+  if (!(i >= 0)) return undefined;
+  return sceneNeedsAhead(activeScenes(), S, journeyStepAt, i, journeyCount());
 }
 
 // The show's drawing, told to meditatewiththesun.com: from the first drawing
@@ -1505,9 +1555,10 @@ function parseUnlock(text) {
 //   open        openBroadcastSocket
 //   followUrl   makeFollowUrl
 //   showUrls    makeShowUrls (the talk's addresses, showLinks)
+//   pageUrl     makePageUrl (the sandbox pages, sandboxLinks)
 // hooks_: notify(str) flashes the overlay notice; isRunning() and
 // setRunning(on) are main.js's view of the transport; copy(str) is the
-// platform clipboard. The slide video's place: slideNow() its sample
+// platform clipboard, open(url) its new tab (platform/web.js openTab). The slide video's place: slideNow() its sample
 // (gpu/slides.js slidesProgress, the broadcaster's), slideInto(out) the same
 // into a kept object (a follower's, every frame while landing), and
 // seekSlideTo(f, file) its seek. A follower's: slideFollow(file, play) its
@@ -1557,6 +1608,8 @@ export function initBroadcast(bits_, hooks_) {
         if (msg.t === 'state' && msg.snap && typeof msg.snap === 'object') {
           // the show's next slide, made ready on this phone (js/show-media.js)
           if (typeof msg.ns === 'string') showMediaNext(msg.ns);
+          // and the next cue's scene files (an old broadcaster sends none)
+          if (msg.na && typeof msg.na === 'object') showMediaSceneNext(msg.na);
           // Deadline alignment (see sendNow): a message carrying a recall
           // says how long its glide was; this side runs what the network
           // left of it, so both screens land together. Without a fresh

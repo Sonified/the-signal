@@ -203,6 +203,39 @@ export function clipboardWrite(text) {
   });
 }
 
+// ---------- a new tab ----------
+// A popup blocker lets a page open a tab only inside the user's own gesture,
+// and a link row (the drawer's Links) learns of its click a frame after the
+// lift, outside it (and, run in the engine worker, in a message from it).
+// So, as the clipboard does above: while a link row is held the page is told
+// its address (armOpen, from the UI build), and the lift itself opens the
+// tab. The row's click a frame later asks openTab for the same address,
+// finds it opened on the lift and opens nothing more. A click no armed lift
+// came before (a tap shorter than a frame) opens it there and then, which a
+// strict browser may block. The tab never gets this page as its opener.
+let openArmed = null, openListening = false, openedOnLift = null;
+function onOpenLift() {
+  if (!openArmed) return;
+  const url = openArmed;
+  openArmed = null;
+  openedOnLift = url;
+  window.open(url, '_blank', 'noopener');
+}
+export function armOpen(url) {
+  openArmed = url || null;
+  // a new hold: a lift that never became its click is forgotten
+  if (openArmed) openedOnLift = null;
+  if (!openListening) {
+    openListening = true;
+    window.addEventListener('pointerup', onOpenLift, true);
+    window.addEventListener('touchend', onOpenLift, true);
+  }
+}
+export function openTab(url) {
+  if (openedOnLift === url) { openedOnLift = null; return; }
+  window.open(url, '_blank', 'noopener');
+}
+
 // ---------- fullscreen ----------
 // Ported from v0/js/ui.js: the same three-name fallback chain, because a
 // plain optional-chained requestFullscreen quietly does nothing on the
@@ -566,6 +599,8 @@ export function createPlatform(canvas) {
     onStorage(fn) { storageCbs.push(fn); },
     clipboardWrite,
     armClipboard,
+    openTab,
+    armOpen,
     // Render > Copy energy profile: the engine's half, then the page's.
     copyEnergy: text => clipboardWrite(text + '\n\n' + pageEnergyText()),
     settingsFile,

@@ -46,7 +46,8 @@
 
 import {
   GUARDED_KEYS, canvasOwnsKeys, guardGestures, watchCanvasSize, clipboardWrite,
-  toggleFullscreen, fsElement, showMessage, watchLongTasks, watchVisibility, armClipboard
+  toggleFullscreen, fsElement, showMessage, watchLongTasks, watchVisibility, armClipboard,
+  armOpen, openTab
 } from './web.js';
 import { startPageEnergy, pageEnergyFrame, pageEnergyText } from './energy-page.js';
 import { createProfileHost } from './profile-web.js';
@@ -321,6 +322,8 @@ function runShell(canvas, worker, shell, size0, env) {
         if (kb) kb.receive(d);
         break;
       case 'armCopy': armClipboard(d.on); break;
+      case 'armOpen': armOpen(d.url); break;
+      case 'openTab': openTab(d.url); break;
       case 'clip':
         clipboardWrite(d.energy ? d.text + '\n\n' + pageEnergyText() : d.text).then(() => reply(d.id, true), err => reply(d.id, false, err && err.message));
         break;

@@ -30,7 +30,7 @@ import {
   broadcastWatchLabel, broadcastToggle, broadcastAdd, broadcastRemove, broadcastCopyLink,
   broadcastHasKey, broadcastSetKey, broadcastLinkTarget, broadcastSetLinkTarget,
   broadcastEvent, broadcastSetEvent, broadcastHasUnlock, broadcastUnlockLabel, broadcastSetUnlock,
-  showLinks, showLinkCopy
+  showLinks, showLinkCopy, showLinkOpen, sandboxLinks, sandboxLinkCopy, sandboxLinkOpen
 } from '../../core/broadcast.js';
 import { liveOnAir, liveSetOnAir, liveAirLabel, liveAirSending } from '../../core/live-audio.js';
 import { muteFollowersOn, setMuteFollowers } from '../../core/follow-mute.js';
@@ -1169,7 +1169,7 @@ function sessionRow(ui, i) {
 
 // The Link chip's face: the pill at its cached width, its label, or for a
 // moment after a click (flash) a green check to say the link is on the
-// clipboard. A session's row and the talk's addresses (showLinkRows) wear it.
+// clipboard. A session's row and every Links row (linkRow) wear it.
 function linkChip(ui, id, chipX, cy, hover, flash) {
   const hv = ui.spring(id, hover ? 1 : 0, MOTION.hover);
   ui.dl.rect(chipX, cy, bcLinkW, FOOT_CHIP_H, RADIUS.pill, hv > 0.5 ? COLOR.wellHi : COLOR.well, 1, COLOR.lineSoft, 0, 0);
@@ -1182,51 +1182,100 @@ function linkChip(ui, id, chipX, cy, hover, flash) {
   }
 }
 
-// The talk's addresses (core/broadcast.js showLinks), under Presentation mode
-// at the foot of Your settings, only once the show's login is in and never
-// on a viewer's page: nothing drawn and no space taken otherwise. A row a
-// name and its address; a click anywhere on it copies the address and says
-// so, the Link chip at its right flashing its check, as a session's does.
-// The address is cut at the chip's edge when the drawer is too narrow.
-// Drawn here, not in the schema: they are not settings.
-const TIP_SHOW_LINK = 'Copy this address';
-let slNameW = 0, slList = null, slTextW = null;
-let slFlashRow = -1, slFlashUntil = 0;
-function showLinkRows(ui) {
+// The Links section (drawLinks), straight after Your settings, only once
+// the show's login is in and never on a viewer's page (core/broadcast.js
+// showLinks): nothing drawn and no space taken otherwise, header included.
+// Sandbox first, a fold shut by default (for the visit, as every drawer fold
+// is) holding the playground pages (sandboxLinks), then the talk's four
+// addresses. A row is a name and its address: a click on the row opens the
+// address in a new tab, one on the Link chip at its right copies it and
+// says so, the chip flashing its check, as a session's does. The address is
+// cut at the chip's edge when the drawer is too narrow. Drawn here, not in
+// the schema: they are not settings.
+const TIP_LINK_OPEN = 'Open this address in a new tab';
+const TIP_LINK_COPY = 'Copy this address';
+const SANDBOX_LABEL = 'Sandbox';
+let sandboxOpen = 0;
+// each list's name column and address widths, measured when the list changes
+const slShow = { list: null, nameW: 0, textW: null };
+const slSand = { list: null, nameW: 0, textW: null };
+let slFlashId = -1, slFlashUntil = 0;
+function measureLinks(ui, m, links) {
+  if (m.list === links) return;
+  m.list = links;
+  m.nameW = 0;
+  m.textW = new Float32Array(links.length);
+  for (let i = 0; i < links.length; i++) {
+    m.nameW = Math.max(m.nameW, ui.text.measure(links[i].label, TYPE.sm, W.regular));
+    m.textW[i] = ui.text.measure(links[i].text, TYPE.xs, W.regular);
+  }
+}
+// One link row. Returns 1 for a click on the row (open), 2 for one on its
+// chip (copy), else 0. The chip is hit first, so a press on it is the chip's
+// alone and never opens the tab.
+const LINK_OPEN = 1, LINK_COPY = 2;
+function linkRow(ui, rowId, chipId, l, nameW, textW) {
+  const h = touchAware(ui, BC_ROW_H);
+  ui.nextRect(h);
+  const x = ui.rx, y = ui.ry, w = ui.rw;
+  const chipX = x + w - bcLinkW, cy = y + (h - FOOT_CHIP_H) / 2;
+  let act = 0;
+  ui.interact(chipId, chipX, y, bcLinkW, h, false);
+  const chipHov = ui.hover;
+  // a press arms the page's clipboard for iOS, as the copy chips' does
+  if (ui.pressed) ui.copyHeld = true;
+  if (ui.clicked) { act = LINK_COPY; slFlashId = chipId; slFlashUntil = ui.t + 1400; }
+  ui.interact(rowId, x, y, w, h, false);
+  const hov = ui.hover && !chipHov;
+  // a press held on the row arms the page with its address, so the lift
+  // itself opens the tab (main.js, platform/web.js armOpen)
+  if (ui.pressed && ui.hover) ui.openHeld = l.url;
+  if (ui.clicked) act = LINK_OPEN;
+  if (chipHov) { ui.setCursorHint('pointer'); noteTip(chipId, chipX, y, bcLinkW, TIP_LINK_COPY, h); }
+  else if (hov) { ui.setCursorHint('pointer'); noteTip(rowId, x, y, w, TIP_LINK_OPEN, h); }
+  linkChip(ui, chipId, chipX, cy, chipHov, slFlashId === chipId && ui.t < slFlashUntil);
+  ui.text.lineMetrics(TYPE.sm, ui._lm);
+  const base = y + h / 2 + (ui._lm.ascent - ui._lm.descent) / 2;
+  ui.text.draw(ui.dl, l.label, x, base, TYPE.sm, W.regular, COLOR.inkDim, 0, TRACK.ui, 1);
+  const ax = x + nameW + SPACE.md, room = chipX - SPACE.sm - ax;
+  const cut = textW > room;
+  if (cut) ui.dl.pushClip(ax, y, room > 0 ? room : 0, h);
+  ui.text.draw(ui.dl, l.text, ax, base, TYPE.xs, W.regular, hov ? COLOR.ink : COLOR.inkDim, 0, TRACK.ui, 1);
+  if (cut) ui.dl.popClip();
+  return act;
+}
+// (exported for tools/show-links.test.mjs, which drives it on a real toolkit)
+export function drawLinks(ui) {
   const links = showLinks();
   if (!links) return;
+  const sand = sandboxLinks();
   measureBroadcast(ui);
-  if (slList !== links) {
-    slList = links;
-    slNameW = 0;
-    slTextW = new Float32Array(links.length);
+  measureLinks(ui, slShow, links);
+  if (sand) measureLinks(ui, slSand, sand);
+  const open = ui.group('drawer.links', 'Links');
+  if (open || !ui.groupSettled) {
+    ui.setCursor(ui.cursorX + KNOB_OVERHANG, ui.cursorY, ui.regionW - KNOB_OVERHANG * 2);
+    if (sand) {
+      const shown = ui.beginFold('fold.links.sandbox', SANDBOX_LABEL, sandboxOpen === 1);
+      if (ui.foldToggled) sandboxOpen = sandboxOpen ? 0 : 1;
+      if (shown) {
+        ui.beginIndent();
+        for (let i = 0; i < sand.length; i++) {
+          const a = linkRow(ui, ui.idx('drawer.sandboxLink', i), ui.idx('drawer.sandboxChip', i), sand[i], slSand.nameW, slSand.textW[i]);
+          if (a === LINK_OPEN) sandboxLinkOpen(i);
+          else if (a === LINK_COPY) sandboxLinkCopy(i);
+        }
+        ui.endIndent();
+      }
+      ui.endFold();
+    }
     for (let i = 0; i < links.length; i++) {
-      slNameW = Math.max(slNameW, ui.text.measure(links[i].label, TYPE.sm, W.regular));
-      slTextW[i] = ui.text.measure(links[i].text, TYPE.xs, W.regular);
+      const a = linkRow(ui, ui.idx('drawer.showLink', i), ui.idx('drawer.showChip', i), links[i], slShow.nameW, slShow.textW[i]);
+      if (a === LINK_OPEN) showLinkOpen(i);
+      else if (a === LINK_COPY) showLinkCopy(i);
     }
   }
-  ui.text.lineMetrics(TYPE.sm, ui._lm);
-  for (let i = 0; i < links.length; i++) {
-    const h = touchAware(ui, BC_ROW_H);
-    ui.nextRect(h);
-    const x = ui.rx, y = ui.ry, w = ui.rw;
-    const id = ui.idx('drawer.showLink', i);
-    ui.interact(id, x, y, w, h, false);
-    const hov = ui.hover;
-    if (hov) { ui.setCursorHint('pointer'); noteTip(id, x, y, w, TIP_SHOW_LINK, h); }
-    // a press arms the page's clipboard for iOS, as the copy chips' does
-    if (ui.pressed) ui.copyHeld = true;
-    if (ui.clicked) { showLinkCopy(i); slFlashRow = i; slFlashUntil = ui.t + 1400; }
-    const chipX = x + w - bcLinkW, cy = y + (h - FOOT_CHIP_H) / 2;
-    linkChip(ui, id, chipX, cy, hov, slFlashRow === i && ui.t < slFlashUntil);
-    const base = y + h / 2 + (ui._lm.ascent - ui._lm.descent) / 2;
-    ui.text.draw(ui.dl, links[i].label, x, base, TYPE.sm, W.regular, COLOR.inkDim, 0, TRACK.ui, 1);
-    const ax = x + slNameW + SPACE.md, room = chipX - SPACE.sm - ax;
-    const cut = slTextW[i] > room;
-    if (cut) ui.dl.pushClip(ax, y, room > 0 ? room : 0, h);
-    ui.text.draw(ui.dl, links[i].text, ax, base, TYPE.xs, W.regular, hov ? COLOR.ink : COLOR.inkDim, 0, TRACK.ui, 1);
-    if (cut) ui.dl.popClip();
-  }
+  ui.endGroup();
 }
 
 // The session's mode, one indent in under its row, inside the row's scope so
@@ -1573,13 +1622,14 @@ export function drawDrawer(ui, app) {
         }
       }
       for (let k = grp.closeEnd; k > 0; k--) closeRun(ui);
-      // the talk's addresses, under Presentation mode's rows (showLinkRows)
-      if (grp.sec === 'settings') showLinkRows(ui);
     }
     ui.endGroup();
     if (AUDIO_SECTION_IDS.has(grp.sec) &&
         ui.pointerX >= dx && ui.pointerX < dx + W_DRAWER &&
         ui.pointerY >= secTop && ui.pointerY < ui.cursorY) audioHover();
+    // Links, straight after the section that holds Presentation mode
+    // (drawLinks): the talk's addresses and the sandbox pages
+    if (grp.sec === 'settings') drawLinks(ui);
   }
 
   // live readouts and the two copy buttons, v0's #meta block

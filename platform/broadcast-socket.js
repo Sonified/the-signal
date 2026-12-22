@@ -81,6 +81,12 @@ export function makeShowUrls(showRoom, liveRoom, echoRoom) {
   ];
 }
 
+// A page of this site on this page's own origin (core/broadcast.js
+// sandboxLinks: the sandbox pages under playground/).
+export function makePageUrl(path) {
+  return location.origin + path;
+}
+
 // One socket to the relay, reconnecting until close() is called. handlers:
 //   onMessage(text)  each relay message
 //   onBinary(buf)    each binary frame, as an ArrayBuffer (a piece of the
