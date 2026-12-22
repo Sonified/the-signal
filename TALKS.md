@@ -69,7 +69,7 @@ Older documents still say `show.html`, `?remote` and `show-remote.js`. Those are
 A new deck, or a changed one, touches all of these together:
 
 - The cue names on the controller are a fixed list: `CUES` in [controller.html](controller.html). They do not come from the Journey.
-- The Journey file and the media manifest are named in [core/presentation.js](core/presentation.js) (`JOURNEY_URL`, `MANIFEST_URL`, `JOURNEY_TITLE`).
+- The Journey file and the media manifest are named in [core/talk-files.js](core/talk-files.js) (`JOURNEY_URL`, `MANIFEST_URL`), and the Journey's title in [core/presentation.js](core/presentation.js) (`JOURNEY_TITLE`).
 - Every step's `slideFile` must be in the media manifest, and every manifest video must be uploaded to R2 under a new release prefix. Never overwrite an earlier release.
 - The controller's previews are made per video and listed in `slides/previews/144p-30fps/manifest.json`.
 
@@ -109,6 +109,7 @@ A viewer who joins late lands on the slide where everyone else is, a moment afte
 - The cues, and the scene each one brings.
 - The slide's pause, play, speed, restart and seek. Each one moves every viewer once, to where the laptop's slide is: they pause where it paused, carry on where it carries on, start again at the top. Speed changes the pitch with it, as on the laptop. Between those moments nothing moves them.
 - The duck: their slide sound, heartbeat and hum dip and come back over the same times.
+- The comm window: with the drawer's Live Video → Comm window on, the camera panel stays hidden until the duck is held, opens (a thin line, a box, a flicker) while it is held, and closes when it lifts, on the laptop and every viewer. Live Video → Voice on duck only does the same for Live Sound (On air must be on).
 - Volume, the lowpass and highpass with their resonance and glide, and every level and visual fader, the finale's included.
 - The screen gate: when the room goes dark, so do they.
 

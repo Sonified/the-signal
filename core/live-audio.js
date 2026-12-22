@@ -47,7 +47,18 @@
 // A follower's side is the other half of the same notices: {t:'live',on:1}
 // readies the player for a new header, each binary frame is a piece, and
 // {t:'live',on:0} or {t:'end'} lets what is buffered play out.
+//
+// Voice on duck only (S.camVoiceDuck, the drawer's Live Video section, off
+// by default): a fourth condition, the iPad's DUCK held (core/duck-hold.js),
+// for the comm window's talk. The recording starts the moment the duck goes
+// down and stops VOICE_TAIL_MS after it comes up, so the last word is not
+// cut. Each press is a fresh recording, which the viewers' player takes as
+// any restart: its first 200 ms (the header piece's own) are skipped and
+// playback starts half a second behind, so the voice arrives about a second
+// after the press. Off, nothing here changes.
+import { S } from '../js/state.js';
 import { liveBroadcastStream } from '../js/livesound.js';
+import { duckHeld, onDuckHold } from './duck-hold.js';
 
 const LIVE_ON = '{"t":"live","on":1}';
 const LIVE_OFF = '{"t":"live","on":0}';
@@ -58,6 +69,8 @@ const LABEL_OFF = '';
 const LABEL_NO_SOUND = 'Live Sound off';
 const LABEL_NO_EARS = 'no listeners';
 const LABEL_SENDING = 'sending';
+const LABEL_DUCK = 'waits for duck';
+const VOICE_TAIL_MS = 400;
 
 let media = null;      // platform/live-media.js: record, canRecord, player
 let ctx = null;        // broadcast.js's view, broadcaster only: sessions(), activity(), wake()
@@ -70,6 +83,22 @@ let deadStream = null; // a stream whose recording ended on its own; not retried
 let initChunk = null;  // this recording's first piece, its header
 const aired = new Set(); // sockets whose room has this recording's header
 let label = LABEL_OFF;
+
+// Voice on duck only: whether the voice may go out now, and until when it
+// may after the duck comes up. The hand's moves look at once, not at the
+// next poll.
+let voiceUntil = 0, tailTimer = null;
+export function liveVoiceOpen(now) {
+  if (S.camVoiceDuck !== true || duckHeld()) return true;
+  return (now === undefined ? Date.now() : now) < voiceUntil;
+}
+onDuckHold(() => {
+  clearTimeout(tailTimer); tailTimer = null;
+  if (!duckHeld()) voiceUntil = Date.now() + VOICE_TAIL_MS;
+  if (S.camVoiceDuck !== true) return;
+  if (!duckHeld()) tailTimer = setTimeout(() => { tailTimer = null; liveAudioCheck(); }, VOICE_TAIL_MS + 20);
+  liveAudioCheck();
+});
 
 // ---------- boot ----------
 
@@ -133,16 +162,17 @@ export function liveAudioCheck() {
   else if (stream === deadStream) stream = null;
   let ears = false;
   for (const s of sessions) if (eligible(s)) { ears = true; break; }
+  const voice = liveVoiceOpen();
   // a room that should no longer hear the stream is told so, if it still
   // has a socket to be told on (a closed or lost one drops it, and the
   // relay forgets on its own)
   for (const sock of aired) {
     if (!rec || !wanted(sock, sessions)) { sock.send(LIVE_OFF); aired.delete(sock); }
   }
-  if (stream && ears) {
+  if (stream && ears && voice) {
     if (!rec || recStream !== stream) startRecording(stream);
   } else if (rec) stopRecording();
-  label = !onAir ? LABEL_OFF : !stream ? LABEL_NO_SOUND : !ears ? LABEL_NO_EARS : rec ? LABEL_SENDING : LABEL_NO_SOUND;
+  label = !onAir ? LABEL_OFF : !stream ? LABEL_NO_SOUND : !ears ? LABEL_NO_EARS : !voice ? LABEL_DUCK : rec ? LABEL_SENDING : LABEL_NO_SOUND;
 }
 
 function startRecording(stream) {

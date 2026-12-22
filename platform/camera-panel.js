@@ -34,12 +34,23 @@
 //
 // Nothing is made until the panel first shows, and while it is hidden the
 // <video> holds no stream, so a switch left off costs nothing.
+//
+// The comm window (core/camera.js camCommOn): the panel shows only while
+// the window is open, and plays ui/comm-window.js's moves between, from the
+// moment this page learns of each flip. The moves are a clip on the panel
+// (the line, then the box) and an outline drawn over it, both from tables
+// built once, and the picture's strength; a requestAnimationFrame of the
+// panel's own runs only while a move plays (0.4 s), so the engine's frame
+// loop never hears of it either. While the window is shut the panel is
+// hidden with its picture kept, so the open has it at once. Open and
+// steady, and with the mode off, the panel is exactly the plain one.
 import { S } from '../js/state.js';
 import {
   ROLE_PLAIN, ROLE_PRESENT, ROLE_FOLLOW, setCamRole, loadCam, applyCamOn, onCamChange, onCamInset, camInsetNow,
-  camShownOn, camShownSize, camResizable, camSetSize
+  camShownOn, camShownSize, camResizable, camSetSize, camCommOn, camCommVisible
 } from '../core/camera.js';
 import { camFit, camSizeForHand, camRightOf, camBottomOf } from '../ui/camera-fit.js';
+import { COMM_MS, commLook, commTrack, commTracker, commShapeStep, commLevel, commStyles } from '../ui/comm-window.js';
 import { LAYOUT, HIT, RADIUS, GLASS } from '../ui/theme.js';
 import { cameraOpen, cameraClose, cameraReopen, onCameraStream, watchCameras } from './camera-input.js';
 import { cameraSend, cameraStopSending, cameraWatch } from './camera-transport.js';
@@ -50,12 +61,17 @@ import { cameraSend, cameraStopSending, cameraWatch } from './camera-transport.j
 const Z = 400;
 
 let started = false;
-let el = null, video = null, grip = null;
+let el = null, video = null, grip = null, edge = null;
 let source = null;          // the MediaStream to show, or null
 let aspect = 0;             // the picture's width over its height, 0 unknown
 let shown = false;
 let lastW = -1, lastH = -1, lastRight = -1, lastBottom = -1, lastLeft = 0;
 const rect = { x: 0, y: 0, w: 0, h: 0 };
+// the comm window: its state and move clock, where the move stands, the
+// table steps last written (-1 none), and the panel's own frame request
+const track = commTracker();
+const look = { drawn: true, line: 1, box: 1, edge: 0, pic: 1, moving: false };
+let commStyled = false, kShape = -1, kEdge = -1, kPic = -1, raf = 0;
 
 // The page's one call (main.js, page thread, once the store has loaded):
 //   presenting  this page is ?presentation: the panel's corner resizes it
@@ -121,6 +137,8 @@ function build() {
     'pointer-events:none;overflow:hidden;background:#000;border-radius:' + RADIUS.md + 'px;' +
     'box-shadow:0 2px ' + GLASS.shadow + 'px rgba(0,0,0,' + GLASS.shadowAlpha + ');-webkit-user-select:none;user-select:none}' +
     '#live-video video{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}' +
+    '#live-video .edge{position:absolute;display:none;box-sizing:border-box;pointer-events:none;' +
+    'border:1.5px solid rgba(232,237,242,.95);border-radius:' + RADIUS.md + 'px;box-shadow:inset 0 0 8px rgba(110,168,254,.55)}' +
     '#live-video .grip{position:absolute;top:0;left:0;pointer-events:auto;touch-action:none;cursor:nwse-resize}' +
     '#live-video .grip::after{content:"";position:absolute;top:6px;left:6px;width:12px;height:12px;' +
     'border-top:2px solid rgba(232,237,242,.85);border-left:2px solid rgba(232,237,242,.85);' +
@@ -139,6 +157,9 @@ function build() {
   video.addEventListener('loadedmetadata', readAspect);
   video.addEventListener('resize', readAspect);
   el.appendChild(video);
+  edge = document.createElement('div');
+  edge.className = 'edge';
+  el.appendChild(edge);
   if (camResizable()) {
     grip = document.createElement('div');
     grip.className = 'grip';
@@ -157,11 +178,49 @@ function hide() {
   if (shown) { el.style.display = 'none'; shown = false; }
   if (video.srcObject) video.srcObject = null;
 }
+// The comm window shut: hidden, the picture kept for the next open.
+function conceal() {
+  if (shown) { el.style.display = 'none'; shown = false; }
+}
+function tick() { raf = 0; update(); }
+
+// The comm window's look for now on the built panel: true to show it, false
+// while shut. With the mode off and no move playing, or open and steady, the
+// panel is the plain one (no clip, no outline, the picture whole).
+function plain() {
+  if (!commStyled) return;
+  commStyled = false;
+  kShape = kEdge = kPic = -1;
+  el.style.clipPath = '';
+  edge.style.display = 'none';
+  video.style.opacity = '';
+}
+function applyComm(now) {
+  const since = now - track.at;
+  if (!camCommOn() && !(since < COMM_MS)) { plain(); return true; }
+  commLook(look, track.vis, since);
+  if (look.moving && !raf) raf = requestAnimationFrame(tick);
+  if (!look.drawn) { plain(); return false; }
+  if (!look.moving && look.edge === 0 && look.pic === 1) { plain(); return true; }
+  const st = commStyles();
+  if (!commStyled) { commStyled = true; edge.style.display = 'block'; }
+  const k = commShapeStep(look);
+  if (k !== kShape) { kShape = k; el.style.clipPath = st.clip[k]; edge.style.inset = st.inset[k]; }
+  const e = commLevel(look.edge);
+  if (e !== kEdge) { kEdge = e; edge.style.opacity = st.level[e]; }
+  const p = commLevel(look.pic);
+  if (p !== kPic) { kPic = p; video.style.opacity = st.level[p]; }
+  return true;
+}
 
 // Lays the panel out from the truth in core/camera.js; called on any change
 // there, a new picture, a resize of the window, and the drawer opening or
 // shutting. Writes a style only where a value moved.
 function update() {
+  // the comm window's flips are clocked whether or not the panel can show,
+  // so a picture arriving mid-move joins the move where it stands
+  const now = performance.now();
+  commTrack(track, camCommVisible(), now);
   if (!camShownOn() || !source) { hide(); return; }
   build();
   // The drawer's final open width while it is opening or open, 0 while it
@@ -186,6 +245,7 @@ function update() {
     const p = video.play();
     if (p && p.catch) p.catch(() => {});
   }
+  if (!applyComm(now)) { conceal(); return; }
   if (!shown) { el.style.display = 'block'; shown = true; }
 }
 

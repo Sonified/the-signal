@@ -9,6 +9,12 @@
 // goes out every KEY_EVERY_MS, and at once when someone joins the room or a
 // viewer asks ({t:'key', to: me}, the test relay's keyframe request).
 //
+// hold(true) rests it: no frame is taken or packed, the relay socket stays
+// open (its keepalive goes on), and viewers keep the last picture they
+// drew. hold(false) wakes it with a full picture at once, so a viewer has a
+// fresh one within a frame's trip. The comm window rests it while shut
+// (platform/camera-transport.js).
+//
 // Everything fails soft: no WebCodecs, no format this browser can encode, or
 // an encoder that stops, is one console warning and nothing sent; the
 // panel on this page is untouched either way. Nothing here runs inside the
@@ -42,9 +48,9 @@ async function pickCodec(width, height) {
   return null;
 }
 
-// Starts sending stream to room; returns { stop() }. Never throws.
+// Starts sending stream to room; returns { stop(), hold(on) }. Never throws.
 export function startSender(stream, room) {
-  let stopped = false, net = null, encoder = null, timer = null, video = null;
+  let stopped = false, held = false, net = null, encoder = null, timer = null, video = null;
   let canvas = null, ctx = null, active = null, desc = null;
   let seq = 0, lastKey = 0, keyWanted = true, lastTs = 0;
 
@@ -59,7 +65,13 @@ export function startSender(stream, room) {
     if (video) { try { video.pause(); video.srcObject = null; } catch (e) {} }
     video = null;
   };
-  const handle = { stop };
+  const hold = on => {
+    on = !!on;
+    if (on === held) return;
+    held = on;
+    if (!on && !stopped) { keyWanted = true; take(); }
+  };
+  const handle = { stop, hold };
   if (!canSend()) { warn('this browser cannot pack video (no WebCodecs); viewers will not see the camera'); return handle; }
 
   (async () => {
@@ -101,7 +113,7 @@ export function startSender(stream, room) {
 
   function take() {
     try {
-      if (stopped || !encoder || encoder.state !== 'configured' || !net || !net.open) return;
+      if (stopped || held || !encoder || encoder.state !== 'configured' || !net || !net.open) return;
       if (!video || video.readyState < 2 || !(video.videoWidth > 0)) return;
       if (encoder.encodeQueueSize > MAX_QUEUE) return;
       ctx.drawImage(video, 0, 0, active.width, active.height);

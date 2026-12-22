@@ -36,7 +36,16 @@
 // `cv`, core/camera.js camShownOn) says on, and disconnects when it goes off
 // or the broadcast ends. Both live in modules loaded on first use, so a page
 // that never turns the camera on never even loads them.
-import { onCamChange, camShownOn } from '../core/camera.js';
+//
+// The comm window (core/camera.js) rests the sender while the window is
+// shut, so viewers' bandwidth goes on the picture only while it shows: the
+// socket stays open, no frame is packed. It wakes the moment the duck goes
+// down, with a full picture, which reaches viewers before the state that
+// opens their window does (that one waits for the broadcast's send window),
+// so the flicker catches a live picture. It rests REST_AFTER_MS after the
+// window shuts, so viewers' close plays over a live picture too. With the
+// comm window off it never rests.
+import { onCamChange, camShownOn, camCommVisible } from '../core/camera.js';
 
 export const CAMERA_TRANSPORT = 'video-relay';
 
@@ -48,20 +57,45 @@ export function camRelayRoom(room) {
 
 // ---------- the presenting page ----------
 let sender = null, sendGen = 0;
+// the comm window's rest: whether the sender is resting, the timer that
+// rests it, and whether the change listener is in
+export const REST_AFTER_MS = 1000;
+let resting = false, restTimer = null, restWired = false;
+
+function applyRest() {
+  if (sender && sender.hold) { try { sender.hold(resting); } catch (e) {} }
+}
+// On every change core/camera.js reports: awake at once while the window
+// shows, resting a moment after it shuts. Only while sending.
+function syncRest() {
+  if (camCommVisible()) {
+    clearTimeout(restTimer); restTimer = null;
+    if (resting) { resting = false; applyRest(); }
+    return;
+  }
+  if (resting || restTimer || !sender) return;
+  restTimer = setTimeout(() => { restTimer = null; if (sender && !camCommVisible()) { resting = true; applyRest(); } }, REST_AFTER_MS);
+}
 
 export function cameraSend(stream, room, key) {
   void key;   // the relay asks for none (see above)
   cameraStopSending();
   if (!stream || !room || !camShownOn()) return;
+  if (!restWired) { restWired = true; onCamChange(syncRest); }
   const my = ++sendGen;
   import('./camera-send.js').then(m => {
     if (my !== sendGen) return;
     sender = m.startSender(stream, camRelayRoom(room));
+    // a window already shut when sending starts rests from the first frame
+    resting = !camCommVisible();
+    applyRest();
   }, e => console.warn('live video: the sender did not load', e));
 }
 
 export function cameraStopSending() {
   ++sendGen;
+  clearTimeout(restTimer); restTimer = null;
+  resting = false;
   if (sender) { try { sender.stop(); } catch (e) {} sender = null; }
 }
 
@@ -109,3 +143,4 @@ export function cameraUnwatch() {
 export const cameraWatching = () => !!watching;
 export const cameraReceiving = () => receiving;
 export const cameraSending = () => !!sender;
+export const cameraResting = () => resting;

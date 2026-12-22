@@ -142,7 +142,9 @@
 //                       the heartbeat's and the hum's gains fall to
 //                       (1 - amt) over dn seconds; off, back to full over
 //                       up seconds; a broadcast's followers duck the same
-//                       (core/broadcast.js broadcastDuck, dk)
+//                       (core/broadcast.js broadcastDuck, dk); the hand
+//                       itself, held or not, is core/duck-hold.js's
+//                       (the comm window, and Voice on duck only)
 // The journey moves regardless of the Journey window or ACTIVE (a remote is
 // opted into by its URL, so nothing else gates it).
 //
@@ -184,6 +186,7 @@ import { idleTouch } from '../js/idle-ahead.js';
 import { setDuck, slidesLiveState, toggleSlidePlayLive, slidesProgress, seekSlide } from '../gpu/slides.js';
 import { setHeartDuck } from '../core/heartbeat.js';
 import { setHumDuck } from '../core/sun-hum.js';
+import { setDuckHeld } from '../core/duck-hold.js';
 import { brushShowPhase, brushConducting, brushPhase, brushRound, brushGroups, brushDealHold, brushReplay, brushReplaying } from '../core/brush.js';
 import { createShowTape } from './show-tape.js';
 import { presentationRoom } from './presentation-login.js';
@@ -485,6 +488,8 @@ export function initPresentationReceiver(hooks = {}) {
       setHumDuck(mul, dur);
       // the broadcast's followers duck with it (core/broadcast.js dk)
       broadcastDuck(mul, dur);
+      // and the hand on the button, for the comm window (core/duck-hold.js)
+      setDuckHeld(!!m.on);
     }
   }
   for (const b of bases) all.push(socket(b.base, b.name, CMD_ROOM, 'follow', take, null));

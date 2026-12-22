@@ -18,7 +18,7 @@ import { S } from '../js/state.js';
 // store -> schema loop, where core/camera.js's own exports are not yet
 // initialised (core/camera-size.js).
 import { CAM_SIZE_MIN, CAM_SIZE_MAX, CAM_SIZE_DEF, camSizeClamp } from './camera-size.js';
-import { camSetOn, camSetSize, camSetDevice, camInputs, camAvailable } from './camera.js';
+import { camSetOn, camSetSize, camSetDevice, camSetComm, camSetVoiceDuck, camInputs, camAvailable } from './camera.js';
 
 // The Camera row's options, a getter over the page's list as Live Sound's
 // Input row is (core/schema-audio.js liveDeviceOptions): the same array while
@@ -68,6 +68,24 @@ export const CAMERA_CONTROLS = [
     set: (s, pos) => camSetSize(pos / 100),
     formatAt: pos => pos + '%',
     tip: "The panel's height, as a share of the screen's shorter side"
+  },
+  {
+    // The comm window: the camera stays live, the panel shows only while
+    // the iPad's DUCK is held, on this screen and every viewer's, opening
+    // and closing like an old comm screen (core/camera.js). Off: the panel
+    // shows whenever the camera is on, as it always has.
+    id: 'camComm', section: 'camera', label: 'Comm window', kind: 'toggle', def: false,
+    get: s => s.camComm === true,
+    set: (s, on) => camSetComm(on),
+    tip: 'Show the camera only while the iPad\'s duck is held'
+  },
+  {
+    // Live Sound reaches viewers only while the duck is held (On air must
+    // be on as well; core/live-audio.js). Off: whenever On air sends it.
+    id: 'camVoiceDuck', section: 'camera', label: 'Voice on duck only', kind: 'toggle', def: false,
+    get: s => s.camVoiceDuck === true,
+    set: (s, on) => camSetVoiceDuck(on),
+    tip: 'Viewers hear Live Sound only while the iPad\'s duck is held'
   }
 ];
 
