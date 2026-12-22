@@ -82,3 +82,31 @@ fn a_ramp_with_nothing_before_it_starts_at_the_call() {
     s.apply(1, Command::ParamLinear { param: 0, time: 96000.0, value: 0.0 });
     assert_eq!(s.value(1, 0, 72000.0), 0.5);
 }
+
+/// A planner books ahead of the clock, so a level's fade can have begun, as
+/// far as the shadow knows, later than the moment the page next asks about.
+/// Run backwards from its start the fade's formula grows without end: on
+/// 2026-12-14 the clouds' level read back as f32::MAX, was written back as
+/// the truth, and screamed. Before its start, a fade is where it starts.
+#[test]
+fn a_level_asked_about_before_its_fade_began_is_where_the_fade_starts() {
+    let mut s = Shadow::new(44100.0);
+    let at = |sec: f64| sec * 44100.0;
+    create(&mut s, 1, kind::GAIN, 0.0);
+    s.apply(1, Command::ParamSet { param: 0, time: at(1.0), value: 0.5 });
+    s.apply(1, Command::ParamTarget { param: 0, time: at(30.0), value: 0.001, tau: 0.2 });
+    assert!((s.value(1, 0, at(30.1)) - 0.3037).abs() < 0.001, "under way, ahead of the clock");
+    for sec in [29.9, 29.0, 20.0, 10.0] {
+        assert_eq!(s.value(1, 0, at(sec)), 0.5, "asked about {sec} s, the fade beginning at 30");
+    }
+    // a ramp the same, straight or exponential
+    for exp in [false, true] {
+        let id = 2 + exp as u32;
+        create(&mut s, id, kind::GAIN, 0.0);
+        s.apply(id, Command::ParamSet { param: 0, time: at(40.0), value: 0.5 });
+        let (time, value) = (at(40.2), 0.001);
+        s.apply(id, if exp { Command::ParamExp { param: 0, time, value } } else { Command::ParamLinear { param: 0, time, value } });
+        s.value(id, 0, at(40.1));
+        assert_eq!(s.value(id, 0, at(20.0)), 0.5, "a ramp, exponential: {exp}");
+    }
+}

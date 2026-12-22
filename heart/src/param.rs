@@ -478,7 +478,12 @@ impl Timeline {
         match &self.seg {
             Seg::Hold(v) => *v,
             Seg::Target { t0, v0, target, tau, converged } => {
-                let v = (*target as f64 + (*v0 - *target) as f64 * (-(frame - t0) / tau).exp()) as f32;
+                // Never before its start: the shadow can be asked about a
+                // frame earlier than one it has already answered (a planner
+                // books ahead of the clock), and run backwards the approach
+                // grows without end.
+                let since = (frame - t0).max(0.0);
+                let v = (*target as f64 + (*v0 - *target) as f64 * (-since / tau).exp()) as f32;
                 if *converged || has_converged(v, *target, frame, *t0, *tau) { *target } else { v }
             }
             Seg::Curve { t0, per_frame, values, .. } => curve_value(values, *t0, *per_frame, frame),
@@ -735,7 +740,8 @@ fn ramp_value(kind: RampKind, (t1, v1): (f64, f32), (t2, v2): (f64, f32), t: f64
             _ => v2,
         };
     }
-    let x = (t - t1) / (t2 - t1);
+    // nor a ramp before its start (see seg_value)
+    let x = ((t - t1) / (t2 - t1)).max(0.0);
     match kind {
         RampKind::Linear => (v1 as f64 + (v2 - v1) as f64 * x) as f32,
         RampKind::Exponential if v1 * v2 > 0.0 => (v1 as f64 * (v2 as f64 / v1 as f64).powf(x)) as f32,

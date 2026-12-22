@@ -308,7 +308,12 @@ const glideT1For = now => glideT1 + (now - audioCtx.currentTime);
 // Holds a parameter at the value it has right now and drops everything
 // queued after it, so the next ramp starts from where the sound actually is.
 function anchorParam(prm, t) {
-  const v = prm.value;
+  let v = prm.value;
+  // A value no sound could have is never written back: this read is what
+  // screamed (2026-12-14, the clouds' bus at 3.4e38, a fade asked about
+  // before it began; heart/src/param.rs holds it there now). The level goes
+  // where it was already heading, or to silence.
+  if (!(Math.abs(v) < 1e6)) v = glideTarget.get(prm) ?? 0;
   prm.cancelScheduledValues(t);
   prm.setValueAtTime(v, t);
 }
